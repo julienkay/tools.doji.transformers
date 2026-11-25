@@ -1,5 +1,3 @@
-using System;
-using System.IO;
 using NUnit.Framework;
 using Unity.InferenceEngine;
 
@@ -33,12 +31,7 @@ namespace Doji.AI.Transformers.Editor.Tests {
 
         [OneTimeSetUp]
         public void Load() {
-            string directory = Environment.GetEnvironmentVariable(TinyModels.Qwen3_5GgufVariable);
-            string path = directory == null ? null : Path.Combine(directory, _fileName);
-            if (path == null || !File.Exists(path)) {
-                Assert.Ignore($"Set {TinyModels.Qwen3_5GgufVariable} to the folder of the tiny Qwen3.5 GGUF files ({_fileName}).");
-            }
-            _model = AutoModelForCausalLM.FromGguf(path, _backend);
+            _model = Qwen3_5ForCausalLM.FromPretrained(TinyModels.Qwen3_5Gguf, _backend, ggufFile: _fileName);
             _prompt = TestUtils.LoadInts("tiny_qwen3_5_prompt_ids");
             _greedy = TestUtils.LoadInts(_references + "_greedy");
         }

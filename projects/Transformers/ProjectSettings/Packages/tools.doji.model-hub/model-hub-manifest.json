@@ -16,6 +16,22 @@
     {
       "id": "julienkay/SmolLM2-135M-Instruct-onnx",
       "revision": "4d0daaa025676ba7a9b682e2720110cbf7fb021f"
+    },
+    {
+      "id": "julienkay/tiny-random-Qwen3_5ForCausalLM-GGUF",
+      "revision": "38b12aa0598fa7911a6afcc165fc7522a4b59192"
+    },
+    {
+      "id": "julienkay/tiny-random-LlamaForCausalLM-GGUF",
+      "revision": "195013235d791d72fdf4f87400381a16472e082b"
+    },
+    {
+      "id": "julienkay/tiny-random-Phi3ForCausalLM-GGUF",
+      "revision": "6487eaf8401e26e603a844fa63ef6f433b7d205b"
+    },
+    {
+      "id": "julienkay/tiny-random-Qwen3ForCausalLM-GGUF",
+      "revision": "5a6d4cd141db11f0b6ea6533c397fb6ed407e6ce"
     }
   ]
 }

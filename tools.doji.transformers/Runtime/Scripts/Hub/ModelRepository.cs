@@ -77,6 +77,16 @@ namespace Doji.AI.Transformers {
                 : _repo.ReadFileAsync(repoPath, _progress, _cancellationToken);
         }
 
+        /// <summary>
+        /// The local path of a file the package reads itself, such as a GGUF file, downloaded first when needed.
+        /// </summary>
+        public Task<string> GetFilePathAsync(string repoPath) {
+            _cancellationToken.ThrowIfCancellationRequested();
+            return _sync
+                ? Task.FromResult(_repo.GetFilePath(repoPath))
+                : _repo.GetFilePathAsync(repoPath, _progress, _cancellationToken);
+        }
+
         public async Task<T> ReadJsonAsync<T>(string repoPath) {
             return JsonConvert.DeserializeObject<T>(await ReadTextAsync(repoPath));
         }

@@ -234,3 +234,12 @@ MonoBehaviour:
       <Label>k__BackingField: 
       <Quantization>k__BackingField: 
       <InputShapes>k__BackingField: []
+  - <Id>k__BackingField: ggml-org/Qwen3.5-0.8B-GGUF
+    <Revision>k__BackingField: 004fd086eccea9f7cf867aa07ba328773beef81d
+    <Optional>k__BackingField: 1
+    <Files>k__BackingField:
+    - <Path>k__BackingField: Qwen3.5-0.8B-Q8_0.gguf
+      <Optional>k__BackingField: 0
+      <Label>k__BackingField: 
+      <Quantization>k__BackingField: 
+      <InputShapes>k__BackingField: []

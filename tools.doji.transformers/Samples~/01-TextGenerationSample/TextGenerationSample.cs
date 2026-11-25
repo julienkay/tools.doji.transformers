@@ -17,11 +17,12 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
     public class TextGenerationSample : MonoBehaviour {
 
         /// <summary>
-        /// The models to choose from. Each must be listed in an AI Model Hub manifest. SmolLM2-1.7B and Phi-3-mini
-        /// are optional there: turn them on in AI Model Hub to download them.
-        /// An entry that ends with <c>.gguf</c> is a GGUF file of llama.cpp instead, for example
-        /// <c>Qwen3.5-0.8B-Q8_0.gguf</c> of ggml-org/Qwen3.5-0.8B-GGUF: an absolute path, or a path in
-        /// <c>Assets/StreamingAssets</c>. The model and the tokenizer load from the file.
+        /// The models to choose from. Each must be listed in an AI Model Hub manifest. SmolLM2-1.7B, Phi-3-mini and
+        /// Qwen3.5-0.8B are optional there: turn them on in AI Model Hub to download them.
+        /// An entry that ends with <c>.gguf</c> is a GGUF file of llama.cpp: <c>repository/file.gguf</c> for a file of
+        /// a repository in the manifest, such as <c>ggml-org/Qwen3.5-0.8B-GGUF/Qwen3.5-0.8B-Q8_0.gguf</c>, or the path of
+        /// a file on disk: an absolute path, or a path in <c>Assets/StreamingAssets</c>. The model and the tokenizer
+        /// load from the file.
         /// </summary>
         public string[] ModelIds = {
             "julienkay/SmolLM2-360M-Instruct-sentis-float16",
@@ -29,6 +30,7 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
             "julienkay/SmolLM2-135M-Instruct-sentis-float16",
             "julienkay/Phi-3-mini-4k-instruct-sentis-uint8",
             "julienkay/Phi-3-mini-4k-instruct-sentis-float16",
+            "ggml-org/Qwen3.5-0.8B-GGUF/Qwen3.5-0.8B-Q8_0.gguf",
         };
         public int MaxNewTokens = 256;
 
@@ -122,8 +124,26 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
 
         private static bool IsGguf(string modelId) => modelId.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase);
 
-        private static string GgufPath(string modelId) =>
-            Path.IsPathRooted(modelId) ? modelId : Path.Combine(Application.streamingAssetsPath, modelId);
+        /// <summary>
+        /// The path of a GGUF file on disk, or null for a file of a repository in AI Model Hub.
+        /// </summary>
+        private static string GgufPath(string modelId) {
+            if (Path.IsPathRooted(modelId)) {
+                return modelId;
+            }
+            string path = Path.Combine(Application.streamingAssetsPath, modelId);
+            return File.Exists(path) ? path : null;
+        }
+
+        /// <summary>
+        /// Splits <c>owner/name/file.gguf</c> into the repository and the file in it.
+        /// </summary>
+        private static (string Repository, string File) GgufRepositoryFile(string modelId) {
+            string[] parts = modelId.Split('/');
+            return parts.Length < 3
+                ? throw new ArgumentException($"'{modelId}' is not a GGUF file on disk or a file of a repository (owner/name/file.gguf).")
+                : (parts[0] + "/" + parts[1], string.Join("/", parts.Skip(2)));
+        }
 
         private static string DisplayName(string modelId) {
             if (IsGguf(modelId)) {
@@ -171,11 +191,15 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
             try {
                 PreTrainedTokenizerBase tokenizer;
                 PreTrainedModel model;
-                if (IsGguf(modelId)) {
+                if (IsGguf(modelId) && GgufPath(modelId) is string path) {
                     // FromGguf reads the file on the main thread. Wait a frame so the status shows first.
                     await Awaitable.NextFrameAsync(cancel.Token);
-                    tokenizer = AutoTokenizer.FromGguf(GgufPath(modelId));
-                    model = AutoModelForCausalLM.FromGguf(GgufPath(modelId));
+                    tokenizer = AutoTokenizer.FromGguf(path);
+                    model = AutoModelForCausalLM.FromGguf(path);
+                } else if (IsGguf(modelId)) {
+                    var (repository, file) = GgufRepositoryFile(modelId);
+                    tokenizer = await AutoTokenizer.FromPretrainedAsync(repository, cancellationToken: cancel.Token, ggufFile: file);
+                    model = await AutoModelForCausalLM.FromPretrainedAsync(repository, cancellationToken: cancel.Token, ggufFile: file);
                 } else {
                     tokenizer = await AutoTokenizer.FromPretrainedAsync(modelId, cancellationToken: cancel.Token);
                     model = await AutoModelForCausalLM.FromPretrainedAsync(modelId, cancellationToken: cancel.Token);
@@ -191,8 +215,8 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
                 return;
             } catch (Exception e) {
                 Debug.LogException(e);
-                SetStatus(IsGguf(modelId)
-                    ? $"Could not load {GgufPath(modelId)}. See the Console."
+                SetStatus(IsGguf(modelId) && GgufPath(modelId) is string path
+                    ? $"Could not load {path}. See the Console."
                     : $"Could not load {DisplayName(modelId)}. Check that AI Model Hub downloaded it, and see the Console.");
             }
             _loading = false;

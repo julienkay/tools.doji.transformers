@@ -4,6 +4,8 @@
 
 `AutoModelForCausalLM.FromGguf(path)` and the `FromGguf` of `LlamaForCausalLM`, `Qwen3ForCausalLM`, `Phi3ForCausalLM` and `Qwen3_5ForCausalLM` load a language model from a GGUF file of llama.cpp. Architectures: `llama` (for example SmolLM2), `qwen3`, `phi3` and `qwen35`. No ONNX export and no `.sentis` file: the graph is built in C#, and the tensors go from the file to the GPU one at a time.
 
+`FromPretrained(Async)(repoId, ggufFile: ...)` of the same classes and of `AutoTokenizer` load a GGUF file of a repository through AI Model Hub, as `from_pretrained(repo_id, gguf_file=...)` of transformers. A manifest entry can select only `.gguf` files. AI Model Hub delivers them as downloaded, and `ModelRepository.GetFilePathAsync` (`PretrainedRepository.GetFilePathAsync` of AI Model Hub) gives the local path: the cache file in the Editor, the downloaded file, or the bundled file. On Android, AI Model Hub copies a bundled file out of the APK once. On the Web, a bundled file has no path, so a GGUF file must be downloaded there.
+
 Three packages share the work:
 
 | Package | Part |
@@ -22,7 +24,7 @@ Three packages share the work:
 
 ## Differences from transformers
 
-- transformers loads a GGUF file with `from_pretrained(repo_id, gguf_file=...)` and dequantizes every tensor to float32 (or the given `dtype`) into a PyTorch model. Here, `FromGguf` takes a local path: AI Model Hub does not deliver GGUF files yet. Q8_0, Q4_K, Q5_K and Q6_K weights stay quantized on the device, as llama.cpp keeps them, and the kernels compute in float32 with the dequantized values. Other tensors that are not F32 become float16 on the device, not float32.
+- transformers loads a GGUF file with `from_pretrained(repo_id, gguf_file=...)` and dequantizes every tensor to float32 (or the given `dtype`) into a PyTorch model. Here, `FromGguf` takes a local path, and `FromPretrained` with `ggufFile` takes a file of a repository in AI Model Hub. Q8_0, Q4_K, Q5_K and Q6_K weights stay quantized on the device, as llama.cpp keeps them, and the kernels compute in float32 with the dequantized values. Other tensors that are not F32 become float16 on the device, not float32.
 - transformers maps GGUF names and metadata to its own checkpoints with tables in `integrations/ggml.py`. It has no table for `qwen35`. `Qwen3_5Gguf` undoes what `convert_hf_to_gguf.py` changes instead:
   - The norm weights of `Qwen3_5RMSNorm` hold 1 + weight. The gated norm of the linear attention (`ssm_norm`) holds its weight.
   - `ssm_a` holds -exp(A_log). `ssm_conv1d` is squeezed to [channels, kernel].
@@ -57,7 +59,7 @@ The tiny Qwen3.5 repository has the model type `qwen3_5_text`, for which transfo
 
 `GgufTokenizerTest` compares the tokenizer of the Q8_0 files of the tiny Qwen3.5, Llama and Phi-3 models with the tokenizer of their Hugging Face files on fixed and random texts, and checks the special tokens and the chat template.
 
-AI Model Hub does not serve GGUF files yet: the tests read them from the folders in the environment variables `DOJI_TINY_QWEN3_5_GGUF`, `DOJI_TINY_LLAMA_GGUF`, `DOJI_TINY_PHI3_GGUF` and `DOJI_TINY_QWEN3_GGUF`, and are ignored without them.
+The companion project's AI Model Hub manifest pins the four GGUF repositories. The tests load the files with `FromPretrained(repoId, ggufFile: ...)`: `GgufCausalLMTest` with `Qwen3_5ForCausalLM`, `GgufLlamaTest` with `AutoModelForCausalLM`, and `GgufTokenizerTest` with `AutoTokenizer`.
 
 ## Limits
 

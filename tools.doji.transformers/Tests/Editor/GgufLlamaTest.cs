@@ -12,27 +12,27 @@ namespace Doji.AI.Transformers.Editor.Tests {
     /// tools/causal_lm/make_models.py gguf-references --f32 writes the reference data: transformers with the weights
     /// rounded as the file and Unity do.
     /// </summary>
-    [TestFixture(TinyModels.LlamaGgufVariable, "tiny_llama", "f32", BackendType.GPUCompute)]
-    [TestFixture(TinyModels.LlamaGgufVariable, "tiny_llama", "q8_0", BackendType.GPUCompute)]
-    [TestFixture(TinyModels.LlamaGgufVariable, "tiny_llama", "q8_0", BackendType.CPU)]
-    [TestFixture(TinyModels.LlamaGgufVariable, "tiny_llama", "bf16", BackendType.GPUCompute)]
-    [TestFixture(TinyModels.Phi3GgufVariable, "tiny_phi3", "f32", BackendType.GPUCompute)]
-    [TestFixture(TinyModels.Phi3GgufVariable, "tiny_phi3", "q8_0", BackendType.GPUCompute)]
-    [TestFixture(TinyModels.Phi3GgufVariable, "tiny_phi3", "q8_0", BackendType.CPU)]
-    [TestFixture(TinyModels.Phi3GgufVariable, "tiny_phi3", "bf16", BackendType.GPUCompute)]
-    [TestFixture(TinyModels.Qwen3GgufVariable, "tiny_qwen3", "f32", BackendType.GPUCompute)]
-    [TestFixture(TinyModels.Qwen3GgufVariable, "tiny_qwen3", "q8_0", BackendType.GPUCompute)]
-    [TestFixture(TinyModels.Qwen3GgufVariable, "tiny_qwen3", "q8_0", BackendType.CPU)]
-    [TestFixture(TinyModels.Qwen3GgufVariable, "tiny_qwen3", "bf16", BackendType.GPUCompute)]
+    [TestFixture(TinyModels.LlamaGguf, "tiny_llama", "f32", BackendType.GPUCompute)]
+    [TestFixture(TinyModels.LlamaGguf, "tiny_llama", "q8_0", BackendType.GPUCompute)]
+    [TestFixture(TinyModels.LlamaGguf, "tiny_llama", "q8_0", BackendType.CPU)]
+    [TestFixture(TinyModels.LlamaGguf, "tiny_llama", "bf16", BackendType.GPUCompute)]
+    [TestFixture(TinyModels.Phi3Gguf, "tiny_phi3", "f32", BackendType.GPUCompute)]
+    [TestFixture(TinyModels.Phi3Gguf, "tiny_phi3", "q8_0", BackendType.GPUCompute)]
+    [TestFixture(TinyModels.Phi3Gguf, "tiny_phi3", "q8_0", BackendType.CPU)]
+    [TestFixture(TinyModels.Phi3Gguf, "tiny_phi3", "bf16", BackendType.GPUCompute)]
+    [TestFixture(TinyModels.Qwen3Gguf, "tiny_qwen3", "f32", BackendType.GPUCompute)]
+    [TestFixture(TinyModels.Qwen3Gguf, "tiny_qwen3", "q8_0", BackendType.GPUCompute)]
+    [TestFixture(TinyModels.Qwen3Gguf, "tiny_qwen3", "q8_0", BackendType.CPU)]
+    [TestFixture(TinyModels.Qwen3Gguf, "tiny_qwen3", "bf16", BackendType.GPUCompute)]
     public class GgufLlamaTest {
 
-        private readonly string _variable, _prefix, _outType;
+        private readonly string _repository, _prefix, _outType;
         private readonly BackendType _backend;
         private PreTrainedModel _model;
         private int[] _prompt, _greedy;
 
-        public GgufLlamaTest(string variable, string prefix, string outType, BackendType backend) {
-            _variable = variable;
+        public GgufLlamaTest(string repository, string prefix, string outType, BackendType backend) {
+            _repository = repository;
             _prefix = prefix;
             _outType = outType;
             _backend = backend;
@@ -40,12 +40,7 @@ namespace Doji.AI.Transformers.Editor.Tests {
 
         [OneTimeSetUp]
         public void Load() {
-            string directory = Environment.GetEnvironmentVariable(_variable);
-            string path = directory == null ? null : Path.Combine(directory, $"model-{_outType}.gguf");
-            if (path == null || !File.Exists(path)) {
-                Assert.Ignore($"Set {_variable} to the folder of the GGUF files of {_prefix} (model-{_outType}.gguf).");
-            }
-            _model = AutoModelForCausalLM.FromGguf(path, _backend);
+            _model = AutoModelForCausalLM.FromPretrained(_repository, _backend, ggufFile: $"model-{_outType}.gguf");
             _prompt = TestUtils.LoadInts(_prefix + "_prompt_ids");
             _greedy = TestUtils.LoadInts($"{_prefix}_gguf_{_outType}_greedy");
         }

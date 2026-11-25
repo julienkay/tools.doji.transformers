@@ -11,29 +11,24 @@ namespace Doji.AI.Transformers.Editor.Tests {
     /// from its Hugging Face files: the tiny Qwen3.5 model (byte-level BPE, pre-tokenizer qwen35), the tiny Llama
     /// model with the tokenizer of SmolLM2 (byte-level BPE, smollm) and the tiny Phi-3 model (sentencepiece BPE).
     /// </summary>
-    [TestFixture(TinyModels.Qwen3_5GgufVariable, TinyModels.Qwen3_5, "<|im_end|>")]
-    [TestFixture(TinyModels.LlamaGgufVariable, TinyModels.Llama, null)]
-    [TestFixture(TinyModels.Phi3GgufVariable, TinyModels.Phi3, null)]
+    [TestFixture(TinyModels.Qwen3_5Gguf, TinyModels.Qwen3_5, "<|im_end|>")]
+    [TestFixture(TinyModels.LlamaGguf, TinyModels.Llama, null)]
+    [TestFixture(TinyModels.Phi3Gguf, TinyModels.Phi3, null)]
     public class GgufTokenizerTest {
 
-        private readonly string _variable, _repository, _eosToken;
+        private readonly string _ggufRepository, _repository, _eosToken;
         private PreTrainedTokenizerBase _fromGguf, _reference;
 
         /// <param name="eosToken">The end-of-sequence token of the file, or null for the token of the reference.</param>
-        public GgufTokenizerTest(string variable, string repository, string eosToken) {
-            _variable = variable;
+        public GgufTokenizerTest(string ggufRepository, string repository, string eosToken) {
+            _ggufRepository = ggufRepository;
             _repository = repository;
             _eosToken = eosToken;
         }
 
         [OneTimeSetUp]
         public void Load() {
-            string directory = Environment.GetEnvironmentVariable(_variable);
-            string path = directory == null ? null : Path.Combine(directory, "model-q8_0.gguf");
-            if (path == null || !File.Exists(path)) {
-                Assert.Ignore($"Set {_variable} to the folder of the GGUF files of {_repository}.");
-            }
-            _fromGguf = AutoTokenizer.FromGguf(path);
+            _fromGguf = AutoTokenizer.FromPretrained(_ggufRepository, ggufFile: "model-q8_0.gguf");
             if (_repository == TinyModels.Qwen3_5) {
                 // The tiny repository has the model type qwen3_5_text, for which transformers picks Qwen2Tokenizer and
                 // its pre-tokenizer. Qwen/Qwen3.5-0.8B has the model type qwen3_5, for which transformers loads

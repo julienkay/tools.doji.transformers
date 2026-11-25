@@ -61,6 +61,15 @@ var model = AutoModelForCausalLM.FromGguf("Models/Qwen3.5-0.8B-Q8_0.gguf");
 var tokenizer = AutoTokenizer.FromGguf("Models/Qwen3.5-0.8B-Q8_0.gguf");
 ```
 
+AI Model Hub delivers GGUF files too. List the repository and the file in the manifest, and pass the file as `ggufFile`, as `gguf_file` in transformers:
+
+```csharp
+var model = await AutoModelForCausalLM.FromPretrainedAsync("ggml-org/Qwen3.5-0.8B-GGUF", ggufFile: "Qwen3.5-0.8B-Q8_0.gguf");
+var tokenizer = await AutoTokenizer.FromPretrainedAsync("ggml-org/Qwen3.5-0.8B-GGUF", ggufFile: "Qwen3.5-0.8B-Q8_0.gguf");
+```
+
+The text generation sample lists Qwen3.5-0.8B-Q8_0.gguf as an optional model.
+
 ### Performance
 
 Rough numbers for greedy generation in Play mode with one frame after each token, as the sample runs. Each model generates 64 tokens after a short chat prompt.

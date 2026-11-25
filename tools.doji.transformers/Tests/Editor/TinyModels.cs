@@ -26,30 +26,26 @@ namespace Doji.AI.Transformers.Editor.Tests {
         public const string Qwen3_5 = "julienkay/tiny-random-Qwen3_5ForCausalLM-onnx";
 
         /// <summary>
-        /// The environment variable with the folder of the tiny Qwen3.5 model as GGUF files of llama.cpp:
-        /// model-f32.gguf, model-bf16.gguf and model-q8_0.gguf of julienkay/tiny-random-Qwen3_5ForCausalLM-GGUF.
-        /// AI Model Hub does not serve GGUF files yet.
+        /// The tiny Qwen3.5 model (<see cref="Qwen3_5"/>) as GGUF files of llama.cpp: model-f32.gguf, model-bf16.gguf
+        /// and model-q8_0.gguf.
         /// </summary>
-        public const string Qwen3_5GgufVariable = "DOJI_TINY_QWEN3_5_GGUF";
+        public const string Qwen3_5Gguf = "julienkay/tiny-random-Qwen3_5ForCausalLM-GGUF";
 
         /// <summary>
-        /// The environment variable with the folder of model-f32.gguf, model-bf16.gguf and model-q8_0.gguf of the tiny
-        /// Llama model (<see cref="Llama"/>), from convert_hf_to_gguf.py of llama.cpp:
-        /// julienkay/tiny-random-LlamaForCausalLM-GGUF.
+        /// The tiny Llama model (<see cref="Llama"/>) as GGUF files of llama.cpp, from convert_hf_to_gguf.py: model-f32.gguf,
+        /// model-bf16.gguf and model-q8_0.gguf.
         /// </summary>
-        public const string LlamaGgufVariable = "DOJI_TINY_LLAMA_GGUF";
+        public const string LlamaGguf = "julienkay/tiny-random-LlamaForCausalLM-GGUF";
 
         /// <summary>
-        /// The environment variable with the folder of the GGUF files of the tiny Phi-3 model (<see cref="Phi3"/>):
-        /// julienkay/tiny-random-Phi3ForCausalLM-GGUF.
+        /// The tiny Phi-3 model (<see cref="Phi3"/>) as GGUF files of llama.cpp.
         /// </summary>
-        public const string Phi3GgufVariable = "DOJI_TINY_PHI3_GGUF";
+        public const string Phi3Gguf = "julienkay/tiny-random-Phi3ForCausalLM-GGUF";
 
         /// <summary>
-        /// The environment variable with the folder of the GGUF files of a 2-layer random-weight Qwen3ForCausalLM with
-        /// the tokenizer of Qwen/Qwen3.5-0.8B (tools/causal_lm/make_models.py tiny --arch qwen3):
-        /// julienkay/tiny-random-Qwen3ForCausalLM-GGUF.
+        /// A 2-layer random-weight Qwen3ForCausalLM with the tokenizer of Qwen/Qwen3.5-0.8B, as GGUF files of
+        /// llama.cpp (tools/causal_lm/make_models.py tiny --arch qwen3). It has no ONNX export.
         /// </summary>
-        public const string Qwen3GgufVariable = "DOJI_TINY_QWEN3_GGUF";
+        public const string Qwen3Gguf = "julienkay/tiny-random-Qwen3ForCausalLM-GGUF";
     }
 }

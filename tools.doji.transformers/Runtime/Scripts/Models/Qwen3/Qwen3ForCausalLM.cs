@@ -22,17 +22,27 @@ namespace Doji.AI.Transformers {
         /// <summary>
         /// Loads a pretrained model through AI Model Hub. Works on every platform.
         /// </summary>
+        /// <param name="ggufFile">A GGUF file of llama.cpp in the repository, as transformers' <c>gguf_file</c>. The
+        /// model then loads from that file, as <see cref="FromGguf"/> does, and not from <c>config.json</c>.</param>
         public static async Task<Qwen3ForCausalLM> FromPretrainedAsync(string modelId, BackendType backend = BackendType.GPUCompute,
-            IProgress<DownloadProgress> progress = null, CancellationToken cancellationToken = default) {
-            return await FromPretrainedAsync(await ModelRepository.OpenAsync(modelId, progress, cancellationToken), backend, Create);
+            IProgress<DownloadProgress> progress = null, CancellationToken cancellationToken = default, string ggufFile = null) {
+            return await FromPretrainedAsync(await ModelRepository.OpenAsync(modelId, progress, cancellationToken), backend, ggufFile);
         }
 
         /// <summary>
         /// Loads a pretrained model through AI Model Hub without waiting. Works in the Editor and for bundled
         /// or already downloaded models on Windows, macOS, Linux, and iOS.
         /// </summary>
-        public static Qwen3ForCausalLM FromPretrained(string modelId, BackendType backend = BackendType.GPUCompute) {
-            return SyncTask.Run(FromPretrainedAsync(ModelRepository.Open(modelId), backend, Create));
+        /// <param name="ggufFile">A GGUF file of llama.cpp in the repository, as transformers' <c>gguf_file</c>. The
+        /// model then loads from that file, as <see cref="FromGguf"/> does, and not from <c>config.json</c>.</param>
+        public static Qwen3ForCausalLM FromPretrained(string modelId, BackendType backend = BackendType.GPUCompute, string ggufFile = null) {
+            return SyncTask.Run(FromPretrainedAsync(ModelRepository.Open(modelId), backend, ggufFile));
+        }
+
+        private static async Task<Qwen3ForCausalLM> FromPretrainedAsync(ModelRepository files, BackendType backend, string ggufFile) {
+            return ggufFile != null
+                ? (Qwen3ForCausalLM)GgufModels.Load(await files.GetFilePathAsync(ggufFile), backend, LlamaGguf.Qwen3)
+                : await FromPretrainedAsync(files, backend, Create);
         }
 
         /// <summary>

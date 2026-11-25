@@ -38,17 +38,23 @@ namespace Doji.AI.Transformers {
         /// <summary>
         /// Loads the tokenizer of a model through AI Model Hub. Works on every platform.
         /// </summary>
+        /// <param name="ggufFile">A GGUF file of llama.cpp in the repository, as transformers' <c>gguf_file</c>. The
+        /// tokenizer then loads from the metadata of that file, as <see cref="FromGguf"/> does.</param>
         public static async Task<PreTrainedTokenizerBase> FromPretrainedAsync(string modelId,
-            IProgress<DownloadProgress> progress = null, CancellationToken cancellationToken = default) {
-            return await FromPretrainedAsync(await ModelRepository.OpenAsync(modelId, progress, cancellationToken));
+            IProgress<DownloadProgress> progress = null, CancellationToken cancellationToken = default, string ggufFile = null) {
+            var files = await ModelRepository.OpenAsync(modelId, progress, cancellationToken);
+            return ggufFile != null ? FromGguf(await files.GetFilePathAsync(ggufFile)) : await FromPretrainedAsync(files);
         }
 
         /// <summary>
         /// Loads the tokenizer of a model through AI Model Hub without waiting. Works in the Editor and for bundled
         /// or already downloaded models on Windows, macOS, Linux, and iOS.
         /// </summary>
-        public static PreTrainedTokenizerBase FromPretrained(string modelId) {
-            return SyncTask.Run(FromPretrainedAsync(ModelRepository.Open(modelId)));
+        /// <param name="ggufFile">A GGUF file of llama.cpp in the repository, as transformers' <c>gguf_file</c>. The
+        /// tokenizer then loads from the metadata of that file, as <see cref="FromGguf"/> does.</param>
+        public static PreTrainedTokenizerBase FromPretrained(string modelId, string ggufFile = null) {
+            var files = ModelRepository.Open(modelId);
+            return ggufFile != null ? FromGguf(SyncTask.Run(files.GetFilePathAsync(ggufFile))) : SyncTask.Run(FromPretrainedAsync(files));
         }
 
         /// <summary>

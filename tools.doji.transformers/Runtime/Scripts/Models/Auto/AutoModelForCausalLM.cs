@@ -15,17 +15,21 @@ namespace Doji.AI.Transformers {
         /// <summary>
         /// Loads a model through AI Model Hub. Works on every platform.
         /// </summary>
+        /// <param name="ggufFile">A GGUF file of llama.cpp in the repository, as transformers' <c>gguf_file</c>. The
+        /// model then loads from that file, as <see cref="FromGguf"/> does, and not from <c>config.json</c>.</param>
         public static async Task<PreTrainedModel> FromPretrainedAsync(string modelId, BackendType backend = BackendType.GPUCompute,
-            IProgress<DownloadProgress> progress = null, CancellationToken cancellationToken = default) {
-            return await FromPretrainedAsync(await ModelRepository.OpenAsync(modelId, progress, cancellationToken), backend);
+            IProgress<DownloadProgress> progress = null, CancellationToken cancellationToken = default, string ggufFile = null) {
+            return await FromPretrainedAsync(await ModelRepository.OpenAsync(modelId, progress, cancellationToken), backend, ggufFile);
         }
 
         /// <summary>
         /// Loads a model through AI Model Hub without waiting. Works in the Editor and for bundled
         /// or already downloaded models on Windows, macOS, Linux, and iOS.
         /// </summary>
-        public static PreTrainedModel FromPretrained(string modelId, BackendType backend = BackendType.GPUCompute) {
-            return SyncTask.Run(FromPretrainedAsync(ModelRepository.Open(modelId), backend));
+        /// <param name="ggufFile">A GGUF file of llama.cpp in the repository, as transformers' <c>gguf_file</c>. The
+        /// model then loads from that file, as <see cref="FromGguf"/> does, and not from <c>config.json</c>.</param>
+        public static PreTrainedModel FromPretrained(string modelId, BackendType backend = BackendType.GPUCompute, string ggufFile = null) {
+            return SyncTask.Run(FromPretrainedAsync(ModelRepository.Open(modelId), backend, ggufFile));
         }
 
         /// <summary>
@@ -40,7 +44,10 @@ namespace Doji.AI.Transformers {
             return GgufModels.Load(path, backend);
         }
 
-        private static async Task<PreTrainedModel> FromPretrainedAsync(ModelRepository files, BackendType backend) {
+        private static async Task<PreTrainedModel> FromPretrainedAsync(ModelRepository files, BackendType backend, string ggufFile) {
+            if (ggufFile != null) {
+                return GgufModels.Load(await files.GetFilePathAsync(ggufFile), backend);
+            }
             var config = await files.ReadJsonAsync<PretrainedConfig>(PreTrainedModel.CONFIG_NAME);
             string architecture = config.Architectures?.Count > 0 ? config.Architectures[0]
                 : throw new ArgumentException($"The config of '{files.ModelId}' names no architecture.");

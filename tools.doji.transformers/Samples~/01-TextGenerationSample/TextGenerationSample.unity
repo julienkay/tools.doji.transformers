@@ -170,6 +170,7 @@ MonoBehaviour:
   - julienkay/SmolLM2-135M-Instruct-sentis-float16
   - julienkay/Phi-3-mini-4k-instruct-sentis-uint8
   - julienkay/Phi-3-mini-4k-instruct-sentis-float16
+  - ggml-org/Qwen3.5-0.8B-GGUF/Qwen3.5-0.8B-Q8_0.gguf
   MaxNewTokens: 256
   DoSample: 1
   Temperature: 0.2
