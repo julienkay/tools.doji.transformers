@@ -54,6 +54,13 @@ namespace Doji.AI.Transformers {
         [JsonProperty("max_position_embeddings")]
         public int? MaxPositionEmbeddings { get; set; }
 
+        /// <summary>
+        /// The context of training before the rope scaling, for example of the LongRoPE of the long-context Phi-3
+        /// models.
+        /// </summary>
+        [JsonProperty("original_max_position_embeddings")]
+        public int? OriginalMaxPositionEmbeddings { get; set; }
+
         [JsonProperty("model_type")]
         public string ModelType { get; set; }
 

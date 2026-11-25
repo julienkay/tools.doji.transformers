@@ -6,8 +6,9 @@ using Unity.InferenceEngine;
 namespace Doji.AI.Transformers.Editor.Tests {
 
     /// <summary>
-    /// Loads the tiny Llama, Phi-3 and Qwen3 models from GGUF files of llama.cpp (architectures <c>llama</c>,
-    /// <c>phi3</c> and <c>qwen3</c>) and compares them with transformers. convert_hf_to_gguf.py of llama.cpp makes the
+    /// Loads the tiny Llama, Phi-3, Qwen2 and Qwen3 models from GGUF files of llama.cpp (architectures <c>llama</c>,
+    /// <c>phi3</c>, <c>qwen2</c> and <c>qwen3</c>) and compares them with transformers. The Phi-3 model with LongRoPE
+    /// covers the switch from the short to the long factors in greedy generation. convert_hf_to_gguf.py of llama.cpp makes the
     /// files from the torch folder of each tiny model (--outtype f32, bf16 or q8_0), and
     /// tools/causal_lm/make_models.py gguf-references --f32 writes the reference data: transformers with the weights
     /// rounded as the file and Unity do.
@@ -24,6 +25,14 @@ namespace Doji.AI.Transformers.Editor.Tests {
     [TestFixture(TinyModels.Qwen3Gguf, "tiny_qwen3", "q8_0", BackendType.GPUCompute)]
     [TestFixture(TinyModels.Qwen3Gguf, "tiny_qwen3", "q8_0", BackendType.CPU)]
     [TestFixture(TinyModels.Qwen3Gguf, "tiny_qwen3", "bf16", BackendType.GPUCompute)]
+    [TestFixture(TinyModels.Qwen2Gguf, "tiny_qwen2", "f32", BackendType.GPUCompute)]
+    [TestFixture(TinyModels.Qwen2Gguf, "tiny_qwen2", "q8_0", BackendType.GPUCompute)]
+    [TestFixture(TinyModels.Qwen2Gguf, "tiny_qwen2", "q8_0", BackendType.CPU)]
+    [TestFixture(TinyModels.Qwen2Gguf, "tiny_qwen2", "bf16", BackendType.GPUCompute)]
+    [TestFixture(TinyModels.Phi3LongRopeGguf, "tiny_phi3_longrope", "f32", BackendType.GPUCompute)]
+    [TestFixture(TinyModels.Phi3LongRopeGguf, "tiny_phi3_longrope", "q8_0", BackendType.GPUCompute)]
+    [TestFixture(TinyModels.Phi3LongRopeGguf, "tiny_phi3_longrope", "q8_0", BackendType.CPU)]
+    [TestFixture(TinyModels.Phi3LongRopeGguf, "tiny_phi3_longrope", "bf16", BackendType.GPUCompute)]
     public class GgufLlamaTest {
 
         private readonly string _repository, _prefix, _outType;
@@ -50,6 +59,16 @@ namespace Doji.AI.Transformers.Editor.Tests {
             _model?.Dispose();
         }
 
+        /// <summary>
+        /// A BF16 file keeps its matrices in float16 on the GPU, so its KV cache is float16, as the cache of a float16
+        /// model in transformers. F32 and Q8_0 files have a float32 cache.
+        /// </summary>
+        [Test]
+        public void CacheDataType_IsFloat16ForABf16FileOnTheGpu() {
+            bool half = _outType == "bf16" && _backend == BackendType.GPUCompute;
+            Assert.That(_model.CacheDataType, Is.EqualTo(half ? DataType.Short : DataType.Float));
+        }
+
         /// <summary>The config from the metadata of the file is the config of the tiny model.</summary>
         [Test]
         public void Config_IsTheConfigOfTheTinyModel() {
@@ -68,6 +87,17 @@ namespace Doji.AI.Transformers.Editor.Tests {
                     Assert.That(_model, Is.TypeOf<Phi3ForCausalLM>());
                     Assert.That(config.VocabSize, Is.EqualTo(32064));
                     Assert.That(config.NumKeyValueHeads, Is.EqualTo(4));
+                    Assert.That(config.HeadDim, Is.EqualTo(8));
+                    break;
+                case "tiny_phi3_longrope":
+                    Assert.That(_model, Is.TypeOf<Phi3ForCausalLM>());
+                    Assert.That(config.MaxPositionEmbeddings, Is.EqualTo(48));
+                    Assert.That(config.OriginalMaxPositionEmbeddings, Is.EqualTo(12));
+                    break;
+                case "tiny_qwen2":
+                    Assert.That(_model, Is.TypeOf<Qwen2ForCausalLM>());
+                    Assert.That(config.VocabSize, Is.EqualTo(151936));
+                    Assert.That(config.NumKeyValueHeads, Is.EqualTo(2));
                     Assert.That(config.HeadDim, Is.EqualTo(8));
                     break;
                 default:

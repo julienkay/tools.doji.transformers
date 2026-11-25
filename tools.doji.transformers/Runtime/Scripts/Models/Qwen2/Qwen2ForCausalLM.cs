@@ -1,0 +1,61 @@
+using Doji.Downloads;
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Unity.InferenceEngine;
+
+namespace Doji.AI.Transformers {
+
+    /// <summary>
+    /// A Qwen2 model with a language modeling head, for text generation.
+    /// </summary>
+    public class Qwen2ForCausalLM : PreTrainedModel {
+
+        /// <inheritdoc cref="PreTrainedModel(Model, PretrainedConfig, GenerationConfig, BackendType)"/>
+        public Qwen2ForCausalLM(Model model, PretrainedConfig config, GenerationConfig generationConfig = null, BackendType backend = BackendType.GPUCompute)
+            : base(model, config, generationConfig, backend) { }
+
+        /// <inheritdoc cref="PreTrainedModel(ModelFile, PretrainedConfig, GenerationConfig, BackendType)"/>
+        public Qwen2ForCausalLM(ModelFile file, PretrainedConfig config, GenerationConfig generationConfig = null, BackendType backend = BackendType.GPUCompute)
+            : base(file, config, generationConfig, backend) { }
+
+        /// <summary>
+        /// Loads a pretrained model through AI Model Hub. Works on every platform.
+        /// </summary>
+        /// <param name="ggufFile">A GGUF file of llama.cpp in the repository, as transformers' <c>gguf_file</c>. The
+        /// model then loads from that file, as <see cref="FromGguf"/> does, and not from <c>config.json</c>.</param>
+        public static async Task<Qwen2ForCausalLM> FromPretrainedAsync(string modelId, BackendType backend = BackendType.GPUCompute,
+            IProgress<DownloadProgress> progress = null, CancellationToken cancellationToken = default, string ggufFile = null) {
+            return await FromPretrainedAsync(await ModelRepository.OpenAsync(modelId, progress, cancellationToken), backend, ggufFile);
+        }
+
+        /// <summary>
+        /// Loads a pretrained model through AI Model Hub without waiting. Works in the Editor and for bundled
+        /// or already downloaded models on Windows, macOS, Linux, and iOS.
+        /// </summary>
+        /// <param name="ggufFile">A GGUF file of llama.cpp in the repository, as transformers' <c>gguf_file</c>. The
+        /// model then loads from that file, as <see cref="FromGguf"/> does, and not from <c>config.json</c>.</param>
+        public static Qwen2ForCausalLM FromPretrained(string modelId, BackendType backend = BackendType.GPUCompute, string ggufFile = null) {
+            return SyncTask.Run(FromPretrainedAsync(ModelRepository.Open(modelId), backend, ggufFile));
+        }
+
+        private static async Task<Qwen2ForCausalLM> FromPretrainedAsync(ModelRepository files, BackendType backend, string ggufFile) {
+            return ggufFile != null
+                ? (Qwen2ForCausalLM)GgufModels.Load(await files.GetFilePathAsync(ggufFile), backend, LlamaGguf.Qwen2)
+                : await FromPretrainedAsync(files, backend, Create);
+        }
+
+        /// <summary>
+        /// Loads a model from a GGUF file of llama.cpp (architecture <c>qwen3</c>). The tensors stay in the file
+        /// until the worker needs them. Q8_0, Q4_K, Q5_K and Q6_K weights stay quantized on the device, F32 tensors
+        /// stay float32, and other types become float16.
+        /// </summary>
+        public static Qwen2ForCausalLM FromGguf(string path, BackendType backend = BackendType.GPUCompute) {
+            return (Qwen2ForCausalLM)GgufModels.Load(path, backend, LlamaGguf.Qwen2);
+        }
+
+        internal static Qwen2ForCausalLM Create(ModelFile file, PretrainedConfig config, GenerationConfig generationConfig, BackendType backend) {
+            return new Qwen2ForCausalLM(file, config, generationConfig, backend);
+        }
+    }
+}

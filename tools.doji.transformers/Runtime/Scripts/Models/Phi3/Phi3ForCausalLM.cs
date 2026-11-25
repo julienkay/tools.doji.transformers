@@ -11,6 +11,13 @@ namespace Doji.AI.Transformers {
     /// </summary>
     public class Phi3ForCausalLM : PreTrainedModel {
 
+        /// <summary>
+        /// As transformers' <c>Phi3ForCausalLM.prepare_inputs_for_generation</c>: when the sequence first goes past
+        /// <see cref="PretrainedConfig.OriginalMaxPositionEmbeddings"/>, the rotary embedding of LongRoPE switches from
+        /// the short to the long factors, so generation computes the cache again.
+        /// </summary>
+        protected internal override int? RecomputeCacheAtLength => Config.OriginalMaxPositionEmbeddings + 1;
+
         /// <inheritdoc cref="PreTrainedModel(Model, PretrainedConfig, GenerationConfig, BackendType)"/>
         public Phi3ForCausalLM(Model model, PretrainedConfig config, GenerationConfig generationConfig = null, BackendType backend = BackendType.GPUCompute)
             : base(model, config, generationConfig, backend) { }

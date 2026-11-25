@@ -30,7 +30,7 @@ namespace Doji.AI.Transformers {
 
         private sealed class Parts {
             public JToken Normalizer, PreTokenizer, PostProcessor, Decoder;
-            public bool SubwordAffixes;
+            public bool SubwordAffixes, IgnoreMerges;
         }
 
         /// <summary>The parts of <c>tokenizer.json</c> by the <c>tokenizer.ggml.pre</c> of byte-level BPE tokenizers.</summary>
@@ -46,6 +46,11 @@ namespace Doji.AI.Transformers {
                 Normalizer = new JObject { ["type"] = "NFC" },
                 PreTokenizer = Sequence(Split(@"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+"), ByteLevel()),
                 PostProcessor = ByteLevel(), Decoder = ByteLevel(), SubwordAffixes = true,
+            },
+            // Llama 3, 3.1, 3.2 and 3.3: groups of up to three digits, and whole words of the vocabulary before the merges.
+            ["llama-bpe"] = () => new Parts {
+                PreTokenizer = Sequence(Split(@"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+"), ByteLevel(trimOffsets: true)),
+                Decoder = ByteLevel(useRegex: true, trimOffsets: true), IgnoreMerges = true,
             },
             // SmolLM and SmolLM2: single digits, then the GPT-2 regex of ByteLevel.
             ["smollm"] = () => new Parts {
@@ -153,7 +158,7 @@ namespace Doji.AI.Transformers {
                     ["type"] = "BPE", ["dropout"] = null, ["unk_token"] = null,
                     ["continuing_subword_prefix"] = parts.SubwordAffixes ? "" : null,
                     ["end_of_word_suffix"] = parts.SubwordAffixes ? "" : null,
-                    ["fuse_unk"] = false, ["byte_fallback"] = false, ["ignore_merges"] = false,
+                    ["fuse_unk"] = false, ["byte_fallback"] = false, ["ignore_merges"] = parts.IgnoreMerges,
                     ["vocab"] = vocab,
                     ["merges"] = new JArray(file.GetValue<string[]>("tokenizer.ggml.merges")),
                 },

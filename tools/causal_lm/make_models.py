@@ -19,7 +19,7 @@ Qwen3.5 mixes full attention with linear attention layers, whose inputs and outp
 
 Usage:
   python make_models.py export <model id or folder> <out folder> [--dtype float16]
-  python make_models.py tiny <out folder> [--arch llama|phi3|qwen3_5|qwen3]
+  python make_models.py tiny <out folder> [--arch llama|phi3|qwen3_5|qwen3|qwen2|phi3_longrope] [--no-onnx]
   python make_models.py references <tiny onnx folder> [--arch llama|phi3|qwen3_5|qwen3]
   python make_models.py gguf-references <tiny torch folder> <folder of model-{f32,bf16,q8_0}.gguf> [--arch qwen3_5] [--f32]
   python make_models.py upload <folder> <repo id>
@@ -49,6 +49,10 @@ TINY = {
     "qwen3_5": dict(prefix="tiny_qwen3_5", tokenizer=("Qwen/Qwen3.5-0.8B", "2fc06364715b967f1860aea9cf38778875588b17")),
     # Only for the GGUF tests of the qwen3 architecture. The tokenizer of Qwen3.5 has the tokens of Qwen3 and more.
     "qwen3": dict(prefix="tiny_qwen3", tokenizer=("Qwen/Qwen3.5-0.8B", "2fc06364715b967f1860aea9cf38778875588b17")),
+    # Only for the GGUF tests of the qwen2 architecture: the biases of the query, key and value projections.
+    "qwen2": dict(prefix="tiny_qwen2", tokenizer=("Qwen/Qwen2.5-0.5B-Instruct", "7ae557604adf67be50417f59c2c2f167def9a775")),
+    # Only for the GGUF tests of LongRoPE: Phi-3 with the short and long factors of the long-context models.
+    "phi3_longrope": dict(prefix="tiny_phi3_longrope", tokenizer=("microsoft/Phi-3-mini-4k-instruct", "f39ac1d28e925b323eae81227eaba4464caced4e")),
 }
 
 
@@ -78,7 +82,22 @@ def tiny_config(arch):
             vocab_size=248320, hidden_size=32, intermediate_size=64, num_hidden_layers=2, num_attention_heads=4,
             num_key_value_heads=2, head_dim=16, max_position_embeddings=8192, rope_theta=1000000, rms_norm_eps=1e-6,
             tie_word_embeddings=True, eos_token_id=248044, pad_token_id=248044, initializer_range=0.5)
+    if arch == "qwen2":
+        from transformers import Qwen2Config
+        return Qwen2Config(
+            vocab_size=151936, hidden_size=32, intermediate_size=64, num_hidden_layers=2, num_attention_heads=4,
+            num_key_value_heads=2, max_position_embeddings=8192, rope_theta=1000000, rms_norm_eps=1e-6,
+            tie_word_embeddings=True, bos_token_id=None, eos_token_id=151645, pad_token_id=151643, initializer_range=0.5)
     from transformers import Phi3Config
+    if arch == "phi3_longrope":
+        # The prompt of 9 tokens is shorter than the original context of 12 positions, so it uses the short factors.
+        # Greedy generation goes past it and uses the long factors. Context 48: attention factor sqrt(1 + ln 4 / ln 12).
+        return Phi3Config(
+            vocab_size=32064, hidden_size=32, intermediate_size=64, num_hidden_layers=2, num_attention_heads=4,
+            num_key_value_heads=4, max_position_embeddings=48, original_max_position_embeddings=12, rms_norm_eps=1e-5, tie_word_embeddings=False,
+            bos_token_id=1, eos_token_id=32000, pad_token_id=32000, initializer_range=0.5,
+            rope_parameters={"rope_type": "longrope", "rope_theta": 10000.0, "original_max_position_embeddings": 12,
+                             "short_factor": [1.0, 1.5, 2.0, 3.0], "long_factor": [1.2, 4.0, 8.0, 16.0]})
     return Phi3Config(
         vocab_size=32064, hidden_size=32, intermediate_size=64, num_hidden_layers=2, num_attention_heads=4,
         num_key_value_heads=4, max_position_embeddings=4096, original_max_position_embeddings=4096, rope_theta=10000,
@@ -292,7 +311,8 @@ def tiny(args):
         except Exception:
             continue
         shutil.copy(src, os.path.join(torch_dir, name))
-    export(argparse.Namespace(model=torch_dir, out=os.path.join(args.out, "onnx")))
+    if not args.no_onnx:
+        export(argparse.Namespace(model=torch_dir, out=os.path.join(args.out, "onnx")))
     margins(load_model(torch_dir))
 
 
@@ -415,6 +435,7 @@ def main():
     p = sub.add_parser("export"); p.add_argument("model"); p.add_argument("out")
     p.add_argument("--dtype", choices=["float32", "float16"], default="float32"); p.set_defaults(run=export)
     p = sub.add_parser("tiny"); p.add_argument("out"); p.add_argument("--arch", choices=list(TINY), default="llama")
+    p.add_argument("--no-onnx", action="store_true", help="only the torch folder, for models with GGUF tests only")
     p.set_defaults(run=tiny)
     p = sub.add_parser("references"); p.add_argument("tiny"); p.add_argument("--arch", choices=list(TINY), default="llama")
     p.set_defaults(run=references)

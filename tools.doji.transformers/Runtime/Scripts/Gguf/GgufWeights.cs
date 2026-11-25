@@ -14,10 +14,12 @@ namespace Doji.AI.Transformers {
     /// <remarks>
     /// <para>Linear and embedding weights of type Q8_0, Q4_K, Q5_K or Q6_K stay in their blocks on the device
     /// (<see cref="BlockQuant"/>): <see cref="MatMul"/> and <see cref="Embedding"/> read them with the layers of
-    /// BlockQuant, which compute with the values of the dequantization of ggml.</para>
-    /// <para>All other weights are converted. F32 tensors stay float32. Tensors of other types (F16, BF16, other
-    /// quantized types) become float16, which the graph casts to float32 where a layer reads them, so their values are
-    /// those of the dequantization of ggml, rounded to float16.</para>
+    /// BlockQuant, which compute with the values of the dequantization of ggml. Linear and embedding weights of other
+    /// types except F32 (F16, BF16, other quantized types) become float16 in the F16 format of BlockQuant, so the
+    /// layers read the float16 values directly.</para>
+    /// <para>All other weights are converted. F32 tensors stay float32. Tensors of other types become float16, which
+    /// the graph casts to float32 where a layer reads them. The float16 values are those of the dequantization of
+    /// ggml, rounded to float16.</para>
     /// </remarks>
     internal sealed class GgufWeights {
 
@@ -85,9 +87,17 @@ namespace Doji.AI.Transformers {
 
         private bool TryPacked(GgufTensorInfo tensor, out FunctionalTensor weight, out BlockQuantFormat format) {
             weight = null;
-            if (tensor.Dimensions.Length != 2 || !TryFormat(tensor.Type, out format) || !BlockQuant.Fits(format, (int)tensor.Columns)) {
+            if (!TryFormat(tensor.Type, out format) || !BlockQuant.Fits(format, (int)tensor.Columns)) {
+                // Rounded to float16, which the layers read without a cast of the whole weight to float32.
+                format = BlockQuantFormat.F16;
+            }
+            if (tensor.Dimensions.Length != 2 || tensor.Type == GgufType.F32 || !GgufConvert.IsSupported(tensor.Type) ||
+                !BlockQuant.Fits(format, (int)tensor.Columns)) {
                 format = default;
                 return false;
+            }
+            if (format == BlockQuantFormat.F16 && tensor.Type != GgufType.F16 && tensor.Type != GgufType.BF16) {
+                _converted.Add(tensor.Type.ToString());
             }
             string key = $"{tensor.Name}|{format}";
             if (!_added.TryGetValue(key, out weight)) {
@@ -147,6 +157,11 @@ namespace Doji.AI.Transformers {
 
             public void Read(string key, NativeArray<byte> destination) {
                 var spec = Specs[key];
+                if (spec.Packed && spec.Format == BlockQuantFormat.F16) {
+                    // The packed F16 weight is the float16 values in their row-major order.
+                    _file.ReadTensor(spec.Tensor, GgufOutput.Float16, false, destination);
+                    return;
+                }
                 if (!spec.Packed) {
                     _file.ReadTensor(spec.Tensor, spec.Output, spec.Transpose, destination);
                     return;

@@ -9,8 +9,8 @@ namespace Doji.AI.Transformers {
 
     /// <summary>
     /// Decoder-only models with the layers of Llama from a GGUF file of llama.cpp: the architectures <c>llama</c>
-    /// (<see cref="LlamaForCausalLM"/>, for example SmolLM2), <c>qwen3</c> (<see cref="Qwen3ForCausalLM"/>) and
-    /// <c>phi3</c> (<see cref="Phi3ForCausalLM"/>). Builds their config, and their graph with the inputs and outputs of
+    /// (<see cref="LlamaForCausalLM"/>, for example SmolLM2), <c>qwen2</c> (<see cref="Qwen2ForCausalLM"/>),
+    /// <c>qwen3</c> (<see cref="Qwen3ForCausalLM"/>) and <c>phi3</c> (<see cref="Phi3ForCausalLM"/>). Builds their config, and their graph with the inputs and outputs of
     /// the ONNX export (<see cref="PreTrainedModel"/>).
     /// </summary>
     /// <remarks>
@@ -22,14 +22,15 @@ namespace Doji.AI.Transformers {
     /// embedding of transformers on the original heads, because the query and the key are permuted alike. The keys
     /// in the cache are in the permuted order, which the cache does not see.</item>
     /// <item>For <c>phi3</c>, <c>attn_qkv</c> holds the rows of the query, key and value weights, and <c>ffn_up</c>
-    /// the rows of the gate and up weights, as in transformers.</item>
+    /// the rows of the gate and up weights, as in transformers. A long-context Phi-3 model has the LongRoPE factors
+    /// <c>rope_factors_short</c> and <c>rope_factors_long</c>.</item>
     /// </list>
     /// </remarks>
     internal static class LlamaGguf {
 
-        public const string Llama = "llama", Qwen3 = "qwen3", Phi3 = "phi3";
+        public const string Llama = "llama", Qwen2 = "qwen2", Qwen3 = "qwen3", Phi3 = "phi3";
 
-        public static readonly string[] Architectures = { Llama, Qwen3, Phi3 };
+        public static readonly string[] Architectures = { Llama, Qwen2, Qwen3, Phi3 };
 
         /// <summary>
         /// The config of the model class of transformers for the architecture of <paramref name="file"/>.
@@ -50,11 +51,13 @@ namespace Doji.AI.Transformers {
                 HeadDim = file.GetValue($"{arch}.attention.key_length", hidden / heads),
                 MaxPositionEmbeddings = M("context_length"),
                 SlidingWindow = window > 0 ? window : null,
+                OriginalMaxPositionEmbeddings = file.TryGetValue($"{arch}.rope.scaling.original_context_length", out int original) ? original : null,
             };
         }
 
         private static string ClassName(string arch) => arch switch {
             Llama => "LlamaForCausalLM",
+            Qwen2 => "Qwen2ForCausalLM",
             Qwen3 => "Qwen3ForCausalLM",
             Phi3 => "Phi3ForCausalLM",
             _ => throw new NotSupportedException($"GGUF files of architecture '{arch}' are not supported here."),
@@ -64,6 +67,7 @@ namespace Doji.AI.Transformers {
         public static PreTrainedModel Create(GgufFile file, ModelFile model, PretrainedConfig config, GenerationConfig generationConfig, BackendType backend) {
             return file.Architecture switch {
                 Llama => new LlamaForCausalLM(model, config, generationConfig, backend),
+                Qwen2 => new Qwen2ForCausalLM(model, config, generationConfig, backend),
                 Qwen3 => new Qwen3ForCausalLM(model, config, generationConfig, backend),
                 Phi3 => new Phi3ForCausalLM(model, config, generationConfig, backend),
                 _ => throw new NotSupportedException(file.Architecture),
@@ -82,9 +86,9 @@ namespace Doji.AI.Transformers {
             int headDim = config.HeadDim.Value, layers = config.NumHiddenLayers;
             int ropeDim = file.GetValue($"{arch}.rope.dimension_count", headDim);
             bool pairs = arch == Llama;
-            if (file.ContainsTensor("rope_factors_long.weight")) {
-                // The long-context Phi-3 models: transformers switches between two sets of factors by the length.
-                throw new NotSupportedException($"{file.Path} has the LongRoPE factors of a long-context model, which are not supported.");
+            bool longRope = file.ContainsTensor("rope_factors_long.weight");
+            if (longRope && !file.ContainsTensor("rope_factors_short.weight")) {
+                throw new NotSupportedException($"{file.Path} has rope_factors_long but no rope_factors_short.");
             }
             string ropeScaling = file.GetValue($"{arch}.rope.scaling.type", "none");
             if (ropeScaling is not ("none" or "")) {
@@ -112,6 +116,19 @@ namespace Doji.AI.Transformers {
             if (w.Has("rope_freqs.weight")) {
                 invFreq /= w.Weight("rope_freqs.weight", ropeDim / 2);
             }
+            float ropeScale = 1f;
+            if (longRope) {
+                // LongRoPE of the long-context Phi-3 models, as transformers' dynamic longrope update: each frequency
+                // is divided by its long factor when the sequence is longer than the original context (the largest
+                // position of this run + 1), and by its short factor otherwise. cos and sin are scaled by the
+                // attention factor.
+                int original = file.GetValue<int>($"{arch}.rope.scaling.original_context_length");
+                var longSequence = F.Greater(F.ReduceMax(positionIds, new[] { 0, 1 }, keepdim: false) + 1, F.Constant(original));
+                invFreq /= F.Where(longSequence, w.Weight("rope_factors_long.weight", ropeDim / 2), w.Weight("rope_factors_short.weight", ropeDim / 2));
+                float scale = (float)config.MaxPositionEmbeddings / original;
+                ropeScale = file.GetValue($"{arch}.rope.scaling.attn_factor",
+                    scale > 1f ? MathF.Sqrt(1f + MathF.Log(scale) / MathF.Log(original)) : 1f);
+            }
             var freqs = positionIds.Float().Unsqueeze(-1) * invFreq;
             FunctionalTensor cos, sin;
             if (pairs) {
@@ -121,6 +138,9 @@ namespace Doji.AI.Transformers {
             } else {
                 var emb = F.Concat(new[] { freqs, freqs }, -1).Unsqueeze(1);
                 (cos, sin) = (F.Cos(emb), F.Sin(emb));
+            }
+            if (ropeScale != 1f) {
+                (cos, sin) = (cos * ropeScale, sin * ropeScale);
             }
             FunctionalTensor Rope(FunctionalTensor x, int count) {
                 var rotated = ropeDim == headDim ? x : x[.., .., .., ..ropeDim];

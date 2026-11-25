@@ -53,7 +53,7 @@ namespace Doji.AI.Transformers {
             try {
                 while (ids.Count < maxLength) {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (!config.UseCache) {
+                    if (!config.UseCache || RecomputesCache(ids.Count, cache.GetSeqLength())) {
                         cache.Dispose();
                         cache = CreateCache();
                     }
@@ -73,6 +73,20 @@ namespace Doji.AI.Transformers {
                 streamer?.End();
             }
             return ids.ToArray();
+        }
+
+        /// <summary>
+        /// The sequence length at which generation throws the cache away and runs the model on all tokens again, or
+        /// null. A model whose rotary embedding depends on the sequence length sets it.
+        /// </summary>
+        protected internal virtual int? RecomputeCacheAtLength => null;
+
+        /// <summary>
+        /// Whether a step on <paramref name="length"/> tokens with <paramref name="cached"/> tokens in the cache runs on
+        /// all tokens again, as <c>prepare_inputs_for_generation</c> of transformers decides it.
+        /// </summary>
+        private bool RecomputesCache(int length, int cached) {
+            return RecomputeCacheAtLength is int at && length >= at && cached > 0 && cached <= at - 1;
         }
 
         private GpuSampler _sampler;
@@ -131,8 +145,24 @@ namespace Doji.AI.Transformers {
                 var pacer = sync ? null : new StepPacer(Pacing);
                 var clock = new System.Diagnostics.Stopwatch();
                 bool FrameBudgetUsed() => clock.Elapsed.TotalMilliseconds >= pacer.MaxMillisecondsPerFrame;
+                bool recompute = false;
                 while (true) {
                     cancellationToken.ThrowIfCancellationRequested();
+                    if (recompute) {
+                        // The next step runs on all tokens: read back the tokens in flight, then compute the cache again.
+                        recompute = false;
+                        while (pending.Count > 0) {
+                            var (token, _) = pending.Dequeue();
+                            ids.Add(sync ? token.GetAwaiter().GetResult() : await token);
+                            streamer?.Put(new[] { ids[^1] });
+                            if (stoppingCriteria.IsDone(ids)) {
+                                return ids.ToArray();
+                            }
+                        }
+                        cache.Dispose();
+                        cache = CreateCache();
+                        Sample(Prefill(ids, cache));
+                    }
                     int latency = -1;
                     int steps = 0;
                     int stepsPerFrame = pacer?.StepsPerFrame ?? 1;
@@ -144,6 +174,11 @@ namespace Doji.AI.Transformers {
                                 bool start = steps < stepsPerFrame && sampled < maxNewTokens && pending.Count < inFlight
                                     && (steps == 0 || !FrameBudgetUsed());
                                 if (!start) {
+                                    break;
+                                }
+                                // The input of this step is the last token sampled, after the tokens in the cache.
+                                if (RecomputesCache(ids.Count + pending.Count, ids.Count + pending.Count - 1)) {
+                                    recompute = true;
                                     break;
                                 }
                                 if (pacer == null || !pacer.SpreadStepsOverFrames) {

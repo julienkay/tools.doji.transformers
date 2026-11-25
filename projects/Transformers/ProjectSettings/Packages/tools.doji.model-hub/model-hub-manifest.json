@@ -32,6 +32,18 @@
     {
       "id": "julienkay/tiny-random-Qwen3ForCausalLM-GGUF",
       "revision": "5a6d4cd141db11f0b6ea6533c397fb6ed407e6ce"
+    },
+    {
+      "id": "julienkay/ggml-vocab-llama-bpe",
+      "revision": "0cbc9d38933b5da28b336157906c55ca9155c771"
+    },
+    {
+      "id": "julienkay/tiny-random-Qwen2ForCausalLM-GGUF",
+      "revision": "7c13eefa304c6608d7639fa1a910e70c348fcbda"
+    },
+    {
+      "id": "julienkay/tiny-random-Phi3ForCausalLM-LongRoPE-GGUF",
+      "revision": "daecaa0f03e459e4a522d9192c9944ece463643a"
     }
   ]
 }

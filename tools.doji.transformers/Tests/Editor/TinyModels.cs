@@ -47,5 +47,23 @@ namespace Doji.AI.Transformers.Editor.Tests {
         /// llama.cpp (tools/causal_lm/make_models.py tiny --arch qwen3). It has no ONNX export.
         /// </summary>
         public const string Qwen3Gguf = "julienkay/tiny-random-Qwen3ForCausalLM-GGUF";
+
+        /// <summary>
+        /// A 2-layer random-weight Qwen2ForCausalLM with the tokenizer of Qwen/Qwen2.5-0.5B-Instruct, as GGUF files of
+        /// llama.cpp (tools/causal_lm/make_models.py tiny --arch qwen2). It has no ONNX export.
+        /// </summary>
+        public const string Qwen2Gguf = "julienkay/tiny-random-Qwen2ForCausalLM-GGUF";
+
+        /// <summary>
+        /// A 2-layer random-weight Phi3ForCausalLM with LongRoPE (original context 12, context 48) and the tokenizer of
+        /// microsoft/Phi-3-mini-4k-instruct, as GGUF files of llama.cpp (make_models.py tiny --arch phi3_longrope).
+        /// </summary>
+        public const string Phi3LongRopeGguf = "julienkay/tiny-random-Phi3ForCausalLM-LongRoPE-GGUF";
+
+        /// <summary>
+        /// The vocabulary-only GGUF file of the tokenizer of Llama 3 (pre-tokenizer llama-bpe) from llama.cpp, with its
+        /// test texts and encodings.
+        /// </summary>
+        public const string LlamaBpeVocab = "julienkay/ggml-vocab-llama-bpe";
     }
 }
