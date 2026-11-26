@@ -68,7 +68,7 @@ var model = await AutoModelForCausalLM.FromPretrainedAsync("ggml-org/Qwen3.5-0.8
 var tokenizer = await AutoTokenizer.FromPretrainedAsync("ggml-org/Qwen3.5-0.8B-GGUF", ggufFile: "Qwen3.5-0.8B-Q8_0.gguf");
 ```
 
-The text generation sample lists Qwen3.5-0.8B-Q8_0.gguf as an optional model.
+The text generation sample lists GGUF files of Qwen3.5, Qwen3, Qwen2.5, Llama 3.2 and Phi-3.5 as optional models.
 
 #### KV cache and long prompts
 

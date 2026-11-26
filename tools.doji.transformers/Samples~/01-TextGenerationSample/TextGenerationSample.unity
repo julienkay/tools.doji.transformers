@@ -164,13 +164,29 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 869f64df865bd75498fcd3f3b0736dbe, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  ModelIds:
-  - julienkay/SmolLM2-360M-Instruct-sentis-float16
-  - julienkay/SmolLM2-1.7B-Instruct-sentis-float16
-  - julienkay/SmolLM2-135M-Instruct-sentis-float16
-  - julienkay/Phi-3-mini-4k-instruct-sentis-uint8
-  - julienkay/Phi-3-mini-4k-instruct-sentis-float16
-  - ggml-org/Qwen3.5-0.8B-GGUF/Qwen3.5-0.8B-Q8_0.gguf
+  Models:
+  - Id: julienkay/SmolLM2-360M-Instruct-sentis-float16
+    SizeGB: 0.82
+  - Id: julienkay/SmolLM2-1.7B-Instruct-sentis-float16
+    SizeGB: 3.62
+  - Id: julienkay/SmolLM2-135M-Instruct-sentis-float16
+    SizeGB: 0.33
+  - Id: julienkay/Phi-3-mini-4k-instruct-sentis-uint8
+    SizeGB: 3.82
+  - Id: julienkay/Phi-3-mini-4k-instruct-sentis-float16
+    SizeGB: 7.64
+  - Id: ggml-org/Qwen3.5-0.8B-GGUF/Qwen3.5-0.8B-Q8_0.gguf
+    SizeGB: 0.83
+  - Id: unsloth/Qwen3.5-0.8B-GGUF/Qwen3.5-0.8B-Q4_K_M.gguf
+    SizeGB: 0.53
+  - Id: Qwen/Qwen3-0.6B-GGUF/Qwen3-0.6B-Q8_0.gguf
+    SizeGB: 0.64
+  - Id: Qwen/Qwen2.5-0.5B-Instruct-GGUF/qwen2.5-0.5b-instruct-q8_0.gguf
+    SizeGB: 0.68
+  - Id: bartowski/Llama-3.2-1B-Instruct-GGUF/Llama-3.2-1B-Instruct-Q8_0.gguf
+    SizeGB: 1.32
+  - Id: bartowski/Phi-3.5-mini-instruct-GGUF/Phi-3.5-mini-instruct-Q8_0.gguf
+    SizeGB: 4.06
   MaxNewTokens: 256
   DoSample: 1
   Temperature: 0.2

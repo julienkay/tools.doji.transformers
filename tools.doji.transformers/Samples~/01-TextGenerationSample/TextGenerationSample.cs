@@ -16,21 +16,44 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
     [RequireComponent(typeof(UIDocument))]
     public class TextGenerationSample : MonoBehaviour {
 
+        /// <summary>A model to choose from, and the size of its model file, which the model list shows.</summary>
+        [Serializable]
+        public class ModelOption {
+            /// <summary>
+            /// A repository of an AI Model Hub manifest. An id that ends with <c>.gguf</c> is a GGUF file of llama.cpp:
+            /// <c>repository/file.gguf</c> for a file of a repository in the manifest, such as
+            /// <c>ggml-org/Qwen3.5-0.8B-GGUF/Qwen3.5-0.8B-Q8_0.gguf</c>, or the path of a file on disk: an absolute path,
+            /// or a path in <c>Assets/StreamingAssets</c>. The model and the tokenizer load from the file.
+            /// </summary>
+            public string Id;
+
+            /// <summary>The size of the model file in GB (10^9 bytes). 0 shows no size.</summary>
+            public float SizeGB;
+
+            public ModelOption() { }
+
+            public ModelOption(string id, float sizeGB) {
+                Id = id;
+                SizeGB = sizeGB;
+            }
+        }
+
         /// <summary>
-        /// The models to choose from. Each must be listed in an AI Model Hub manifest. SmolLM2-1.7B, Phi-3-mini and
-        /// Qwen3.5-0.8B are optional there: turn them on in AI Model Hub to download them.
-        /// An entry that ends with <c>.gguf</c> is a GGUF file of llama.cpp: <c>repository/file.gguf</c> for a file of
-        /// a repository in the manifest, such as <c>ggml-org/Qwen3.5-0.8B-GGUF/Qwen3.5-0.8B-Q8_0.gguf</c>, or the path of
-        /// a file on disk: an absolute path, or a path in <c>Assets/StreamingAssets</c>. The model and the tokenizer
-        /// load from the file.
+        /// The models to choose from. Each must be listed in an AI Model Hub manifest. All but SmolLM2-360M and
+        /// SmolLM2-135M are optional there: turn them on in AI Model Hub to download them.
         /// </summary>
-        public string[] ModelIds = {
-            "julienkay/SmolLM2-360M-Instruct-sentis-float16",
-            "julienkay/SmolLM2-1.7B-Instruct-sentis-float16",
-            "julienkay/SmolLM2-135M-Instruct-sentis-float16",
-            "julienkay/Phi-3-mini-4k-instruct-sentis-uint8",
-            "julienkay/Phi-3-mini-4k-instruct-sentis-float16",
-            "ggml-org/Qwen3.5-0.8B-GGUF/Qwen3.5-0.8B-Q8_0.gguf",
+        public ModelOption[] Models = {
+            new("julienkay/SmolLM2-360M-Instruct-sentis-float16", 0.82f),
+            new("julienkay/SmolLM2-1.7B-Instruct-sentis-float16", 3.62f),
+            new("julienkay/SmolLM2-135M-Instruct-sentis-float16", 0.33f),
+            new("julienkay/Phi-3-mini-4k-instruct-sentis-uint8", 3.82f),
+            new("julienkay/Phi-3-mini-4k-instruct-sentis-float16", 7.64f),
+            new("ggml-org/Qwen3.5-0.8B-GGUF/Qwen3.5-0.8B-Q8_0.gguf", 0.83f),
+            new("unsloth/Qwen3.5-0.8B-GGUF/Qwen3.5-0.8B-Q4_K_M.gguf", 0.53f),
+            new("Qwen/Qwen3-0.6B-GGUF/Qwen3-0.6B-Q8_0.gguf", 0.64f),
+            new("Qwen/Qwen2.5-0.5B-Instruct-GGUF/qwen2.5-0.5b-instruct-q8_0.gguf", 0.68f),
+            new("bartowski/Llama-3.2-1B-Instruct-GGUF/Llama-3.2-1B-Instruct-Q8_0.gguf", 1.32f),
+            new("bartowski/Phi-3.5-mini-instruct-GGUF/Phi-3.5-mini-instruct-Q8_0.gguf", 4.06f),
         };
         public int MaxNewTokens = 256;
 
@@ -93,7 +116,7 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
             _messageList.verticalScroller.valueChanged += value =>
                 _stickToEnd = _messageList.verticalScroller.highValue - value < 40f;
 
-            _modelField.choices = ModelIds.Select(DisplayName).ToList();
+            _modelField.choices = Models.Select(m => m.SizeGB > 0 ? $"{DisplayName(m.Id)} ({m.SizeGB:0.0} GB)" : DisplayName(m.Id)).ToList();
             _modelField.RegisterValueChangedCallback(e => Load(_modelField.index));
             _modelField.Q(className: "unity-base-popup-field__arrow")?.Add(new ChatIcon(ChatIcon.Shape.ChevronDown));
 
@@ -183,7 +206,7 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
         private async void Load(int index) {
             Unload();
             _selected = index;
-            string modelId = ModelIds[index];
+            string modelId = Models[index].Id;
             _loading = true;
             UpdateControls();
             SetStatus($"Loading {DisplayName(modelId)}...");
@@ -403,7 +426,7 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
             UpdateEmpty();
             _emptyHint.text = _loading
                 ? "Loading the model..."
-                : _model != null ? $"{DisplayName(ModelIds[_selected])} runs on this device." : "";
+                : _model != null ? $"{DisplayName(Models[_selected].Id)} runs on this device." : "";
             _modelField.SetEnabled(!_generating);
             _input.SetEnabled(_model != null && !_loading);
             _sendIcon.IconShape = _generating ? ChatIcon.Shape.Stop : ChatIcon.Shape.Send;
