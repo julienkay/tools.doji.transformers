@@ -62,6 +62,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 - On the GPU backend, the main thread stopped at the start of each step of `GenerateAsync` until the GPU had done the work of the step before, because the model read the sequence length back from the GPU. Models loaded from a file and models created from a `Model` in memory now keep it on the CPU.
 
+- In the text generation sample, Up arrow in the message field after sending a multiline prompt crashed the Unity Editor. The sample now resets the caret when it clears the field.
 ### Removed
 
 - Loading models from `Resources` and `StreamingAssets`.

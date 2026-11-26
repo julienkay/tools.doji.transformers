@@ -338,6 +338,9 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
         private async void Send(string text) {
             text = text.Trim();
             _input.value = "";
+            // Resets the native caret state too. Without it, Up arrow in the cleared field can crash the Editor
+            // (TextSelectionService::LineCharacterPosition, Unity 6000.6.4f1) after a multiline prompt.
+            _input.SelectRange(0, 0);
             _messages.Add(ChatMessage.User(text));
             AddUserMessage(text);
             Label reply = AddAssistantMessage();
