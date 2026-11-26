@@ -61,7 +61,7 @@ namespace Doji.AI.Transformers {
                     }
                     // Like prepare_inputs_for_generation: run only the tokens that are not in the cache.
                     var newIds = ids.GetRange(cache.GetSeqLength(), ids.Count - cache.GetSeqLength());
-                    float[] scores = await ForwardAsync(newIds, cache, sync);
+                    float[] scores = await ForwardAsync(newIds, cache, config.PrefillChunkSize, sync);
                     processors.Process(ids, scores);
                     int next = config.DoSample ? Multinomial(scores, random.NextDouble()) : ArgMax(scores);
                     ids.Add(next);
@@ -144,7 +144,7 @@ namespace Doji.AI.Transformers {
                     return ids.ToArray();
                 }
                 cancellationToken.ThrowIfCancellationRequested();
-                var logits = await PrefillAsync(ids, cache, sync);
+                var logits = await PrefillAsync(ids, cache, config.PrefillChunkSize, sync);
                 var settings = new GpuSampler.Key(config);
                 int vocabSize = logits.shape[-1];
                 if (_sampler == null || !_sampler.Settings.Equals(settings) || _sampler.VocabSize != vocabSize) {
@@ -180,7 +180,7 @@ namespace Doji.AI.Transformers {
                             }
                         }
                         cache.Clear();
-                        Sample(await PrefillAsync(ids, cache, sync));
+                        Sample(await PrefillAsync(ids, cache, config.PrefillChunkSize, sync));
                     }
                     int latency = -1;
                     int steps = 0;

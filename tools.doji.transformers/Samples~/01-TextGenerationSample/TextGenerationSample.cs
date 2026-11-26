@@ -260,6 +260,10 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
                 config.DoSample = DoSample;
                 config.Temperature = Temperature;
                 config.TopP = TopP;
+                if (_model.SupportsStaticCache) {
+                    // Writes each step in place: faster steps when the conversation gets long.
+                    config.CacheImplementation = "static";
+                }
                 float start = Time.realtimeSinceStartup;
                 int[] sequence = await _model.GenerateAsync(promptIds, config, streamer, cancellationToken: cancel.Token);
                 int newTokens = sequence.Length - promptIds.Length;

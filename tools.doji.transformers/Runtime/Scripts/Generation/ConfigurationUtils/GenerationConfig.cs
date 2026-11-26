@@ -54,6 +54,17 @@ namespace Doji.AI.Transformers {
         [JsonProperty("max_cache_len")]
         public int? MaxCacheLen { get; set; }
 
+        /// <summary>The default of <see cref="PrefillChunkSize"/>.</summary>
+        public const int DefaultPrefillChunkSize = 256;
+
+        /// <summary>
+        /// The most tokens of the prompt that one run of the model reads, 256 by default. A longer prompt runs in
+        /// chunks, as transformers' chunked prefill, so the activations of one run stay small. Larger chunks can be
+        /// faster and take more memory. Null runs the whole prompt at once. The default of transformers is null.
+        /// </summary>
+        [JsonProperty("prefill_chunk_size")]
+        public int? PrefillChunkSize { get; set; } = DefaultPrefillChunkSize;
+
         [JsonProperty("temperature")]
         public float Temperature { get; set; } = 1f;
 

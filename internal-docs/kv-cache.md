@@ -43,11 +43,11 @@ In the GGUF graphs, the cache goes only through `Attention.UpdateCache` and into
 
 ### What it does
 
-The first run reads the whole prompt. For a long prompt, the activations and the logits of all its tokens at once can be bigger than the cache. `ForwardAsync` runs a long prompt in chunks of `PrefillChunkSize` (default 256) tokens, each after the cache of the ones before. The result is the same as one run; only the peak memory is lower.
+The first run reads the whole prompt. For a long prompt, the activations and the logits of all its tokens at once can be bigger than the cache. `Generate` runs a long prompt in chunks of `GenerationConfig.PrefillChunkSize` tokens, each after the cache of the ones before. `Forward` and `ForwardAsync` do the same when their `prefillChunkSize` argument is set. The result is the same as one run; only the peak memory is lower.
 
 ### Similar approach
 
-**vLLM's chunked prefill** and **llama.cpp's batch size** (`n_batch` / `n_ubatch`) split a long prompt the same way.
+transformers has the same setting: `generation_config.prefill_chunk_size`, which only `generate` reads. A forward pass of the model runs all its tokens at once. **vLLM's chunked prefill** and **llama.cpp's batch size** (`n_batch` / `n_ubatch`) split a long prompt the same way.
 
 ### How it works
 
@@ -57,7 +57,7 @@ It's a loop over `Run(chunk, cache)` with the cache passed along. Positions and 
 - **A wait between chunks.** Before it schedules the next chunk, `PrefillAsync` waits until the GPU has run the last one (a readback of 4 bytes of the logits). The buffers a run frees stay allocated until the GPU has run the work that uses them, and the attention scores of each chunk are larger than those of the chunk before. Without the wait, all chunks were queued at once and their freed buffers added up: D3D12 removed the device.
 - **The sequence length.** LongRoPE picks its factors from the length of the sequence. transformers runs the whole prompt at once and takes the largest position + 1. A chunk only has its own positions, so the GGUF graphs with LongRoPE have an input `sequence_length`, which `PrefillAsync` sets to the length of the whole prompt, and a decode step to the cache length + 1. Before, the chunks of a prompt longer than the original context used the short factors until the last chunk, and Phi-3.5 answered with newlines.
 
-`PrefillChunkSize` (256 by default) sets the chunk size per model.
+`GenerationConfig.PrefillChunkSize` is 256 by default (`GenerationConfig.DefaultPrefillChunkSize`). In transformers, the default is `None`, which runs the whole prompt at once. Here a long prompt in one run can take more GPU memory than the model and its cache, so generation chunks by default. Null runs the whole prompt at once, as in transformers. `Forward` follows a forward pass of transformers: its `prefillChunkSize` is null by default.
 
 ## Known limit on D3D12: fragmentation
 

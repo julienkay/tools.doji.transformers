@@ -49,6 +49,14 @@ namespace Doji.AI.Transformers.Editor.Tests {
         }
 
         [Test]
+        public void PrefillChunkSize_ReadsTheJson_AndNullRunsThePromptAtOnce() {
+            Assert.That(new GenerationConfig().PrefillChunkSize, Is.EqualTo(GenerationConfig.DefaultPrefillChunkSize));
+            Assert.That(GenerationConfig.Deserialize("{\"prefill_chunk_size\": 64}").PrefillChunkSize, Is.EqualTo(64));
+            var whole = new GenerationConfig { PrefillChunkSize = null }.WithDefaultsFrom(Model());
+            Assert.That(whole.PrefillChunkSize, Is.Null);
+        }
+
+        [Test]
         public void WithDefaultsFrom_Null_IsACopy() {
             var passed = new GenerationConfig { MaxNewTokens = 5 };
             var config = passed.WithDefaultsFrom(null);

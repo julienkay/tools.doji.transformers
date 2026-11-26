@@ -70,6 +70,19 @@ var tokenizer = await AutoTokenizer.FromPretrainedAsync("ggml-org/Qwen3.5-0.8B-G
 
 The text generation sample lists Qwen3.5-0.8B-Q8_0.gguf as an optional model.
 
+#### KV cache and long prompts
+
+As in transformers, `cache_implementation` picks the KV cache of generation. The default `DynamicCache` grows with each token, so each step copies the keys and values. A `StaticCache` has a fixed length and writes each step in place, so steps stay fast in a long context. The models of `FromGguf` support it (`PreTrainedModel.SupportsStaticCache`):
+
+```csharp
+var config = new GenerationConfig { MaxNewTokens = 256, CacheImplementation = "static" };
+int[] outputIds = await model.GenerateAsync(inputIds, config, streamer);
+```
+
+The static cache of `Generate` holds `max_length - 1` positions (prompt and new tokens), or `MaxCacheLen` if that is more. Each step attends over all positions, so a cache much longer than the text makes steps slower. For your own loop, create one with `model.CreateStaticCache(maxCacheLen)` and pass it to `Forward`.
+
+Generation reads a long prompt in chunks of `GenerationConfig.PrefillChunkSize` tokens (256 by default), so the activations of the prompt do not all need GPU memory at once. Set it to null to read the prompt in one run, as transformers does by default. `Forward` reads its tokens in one run, unless you pass a `prefillChunkSize`.
+
 ### Performance
 
 Rough numbers for greedy generation in Play mode with one frame after each token, as the sample runs. Each model generates 64 tokens after a short chat prompt.

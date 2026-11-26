@@ -95,15 +95,15 @@ namespace Doji.AI.Transformers.Editor.Tests {
         }
 
         /// <summary>
-        /// A prompt longer than <see cref="PreTrainedModel.PrefillChunkSize"/> runs in chunks, and gives the logits of
+        /// A prompt longer than <see cref="GenerationConfig.DefaultPrefillChunkSize"/> runs in chunks, and gives the logits of
         /// reading its tokens one at a time.
         /// </summary>
         [Test]
         public void Logits_OfChunkedPrefill_MatchOneTokenAtATime() {
-            int length = _model.PrefillChunkSize + 40;
+            int length = GenerationConfig.DefaultPrefillChunkSize + 40;
             int[] ids = Enumerable.Range(0, length).Select(i => _prompt[i % _prompt.Length]).ToArray();
             using var chunked = _model.CreateCache();
-            float[] logits = _model.Forward(ids, chunked);
+            float[] logits = _model.Forward(ids, chunked, GenerationConfig.DefaultPrefillChunkSize);
             Assert.That(chunked.GetSeqLength(), Is.EqualTo(length));
 
             using var single = _model.CreateCache();

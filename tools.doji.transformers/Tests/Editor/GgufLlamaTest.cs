@@ -143,21 +143,26 @@ namespace Doji.AI.Transformers.Editor.Tests {
             int[] ids = Enumerable.Range(0, 30).Select(i => _prompt[i % _prompt.Length]).ToArray();
             using var whole = _model.CreateCache();
             float[] expected = _model.Forward(ids, whole);
-            int chunkSize = _model.PrefillChunkSize;
-            _model.PrefillChunkSize = 4;
-            try {
-                using var chunked = _model.CreateCache();
-                float[] logits = _model.Forward(ids, chunked);
-                Assert.That(chunked.GetSeqLength(), Is.EqualTo(ids.Length));
-                TestUtils.AssertClose(expected, logits, 1e-3f, "logits");
-            } finally {
-                _model.PrefillChunkSize = chunkSize;
-            }
+            using var chunked = _model.CreateCache();
+            float[] logits = _model.Forward(ids, chunked, 4);
+            Assert.That(chunked.GetSeqLength(), Is.EqualTo(ids.Length));
+            TestUtils.AssertClose(expected, logits, 1e-3f, "logits");
         }
 
         [Test]
         public void GreedyGeneration_MatchesTransformers() {
             int[] sequence = _model.Generate(_prompt, new GenerationConfig { MaxNewTokens = _greedy.Length });
+            Assert.That(sequence[_prompt.Length..], Is.EqualTo(_greedy));
+        }
+
+        /// <summary>
+        /// Greedy generation gives the tokens of transformers with the prompt in chunks of 4 tokens
+        /// (<see cref="GenerationConfig.PrefillChunkSize"/>) and with the prompt in one run (null).
+        /// </summary>
+        [Test]
+        public void GreedyGeneration_WithPrefillChunkSize_MatchesTransformers([Values(4, null)] int? chunkSize) {
+            var config = new GenerationConfig { MaxNewTokens = _greedy.Length, PrefillChunkSize = chunkSize };
+            int[] sequence = _model.Generate(_prompt, config);
             Assert.That(sequence[_prompt.Length..], Is.EqualTo(_greedy));
         }
 
@@ -168,19 +173,13 @@ namespace Doji.AI.Transformers.Editor.Tests {
         [Test]
         public void Logits_WithStaticCache_MatchDynamicCache([Values(256, 4)] int chunkSize) {
             Assert.That(_model.SupportsStaticCache, Is.True);
-            int chunk = _model.PrefillChunkSize;
-            _model.PrefillChunkSize = chunkSize;
-            try {
-                using var dynamic = _model.CreateCache();
-                using var cache = _model.CreateStaticCache(_prompt.Length + 8);
-                float tolerance = 1e-4f;
-                TestUtils.AssertClose(_model.Forward(_prompt[..^1], dynamic), _model.Forward(_prompt[..^1], cache), tolerance, "prompt logits");
-                Assert.That(cache.GetSeqLength(), Is.EqualTo(_prompt.Length - 1));
-                TestUtils.AssertClose(_model.Forward(_prompt[^1..], dynamic), _model.Forward(_prompt[^1..], cache), tolerance, "step logits");
-                Assert.That(cache.GetSeqLength(), Is.EqualTo(_prompt.Length));
-            } finally {
-                _model.PrefillChunkSize = chunk;
-            }
+            using var dynamic = _model.CreateCache();
+            using var cache = _model.CreateStaticCache(_prompt.Length + 8);
+            float tolerance = 1e-4f;
+            TestUtils.AssertClose(_model.Forward(_prompt[..^1], dynamic, chunkSize), _model.Forward(_prompt[..^1], cache, chunkSize), tolerance, "prompt logits");
+            Assert.That(cache.GetSeqLength(), Is.EqualTo(_prompt.Length - 1));
+            TestUtils.AssertClose(_model.Forward(_prompt[^1..], dynamic), _model.Forward(_prompt[^1..], cache), tolerance, "step logits");
+            Assert.That(cache.GetSeqLength(), Is.EqualTo(_prompt.Length));
         }
 
         /// <summary>

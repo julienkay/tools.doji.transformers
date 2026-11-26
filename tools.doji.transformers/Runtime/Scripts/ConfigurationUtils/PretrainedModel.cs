@@ -208,45 +208,40 @@ namespace Doji.AI.Transformers {
         /// <summary>
         /// Runs <paramref name="inputIds"/> after the tokens in <paramref name="cache"/>, and adds them to the cache.
         /// </summary>
+        /// <param name="prefillChunkSize">The most tokens that one run of the model reads. Null, the default, runs
+        /// all tokens at once, as a forward pass of transformers. A number runs more tokens in chunks of that size, as
+        /// <see cref="GenerationConfig.PrefillChunkSize"/> does in <see cref="Generate(IReadOnlyList{int}, GenerationConfig, BaseStreamer, Random)"/>.</param>
         /// <returns>The logits of the last token, which score the next token.</returns>
-        public Task<float[]> ForwardAsync(IReadOnlyList<int> inputIds, Cache cache) => ForwardAsync(inputIds, cache, false);
-
-        /// <inheritdoc cref="ForwardAsync(IReadOnlyList{int}, Cache)"/>
-        public float[] Forward(IReadOnlyList<int> inputIds, Cache cache) => SyncTask.Run(ForwardAsync(inputIds, cache, true));
-
-        /// <summary>The default of <see cref="PrefillChunkSize"/>.</summary>
-        public const int DefaultPrefillChunkSize = 256;
-
-        private int _prefillChunkSize = DefaultPrefillChunkSize;
-
-        /// <summary>
-        /// The most tokens of a prompt that one run of the model reads, 256 by default. A longer prompt runs in
-        /// chunks, as vLLM's chunked prefill and llama.cpp's batch size do, so the activations of one run stay small.
-        /// Larger chunks can be faster and take more memory.
-        /// </summary>
-        public int PrefillChunkSize {
-            get => _prefillChunkSize;
-            set => _prefillChunkSize = value > 0 ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "The chunk size must be positive.");
+        public Task<float[]> ForwardAsync(IReadOnlyList<int> inputIds, Cache cache, int? prefillChunkSize = null) {
+            return ForwardAsync(inputIds, cache, prefillChunkSize, false);
         }
 
-        internal async Task<float[]> ForwardAsync(IReadOnlyList<int> ids, Cache cache, bool sync) {
-            var logits = await PrefillAsync(ids, cache, sync);
+        /// <inheritdoc cref="ForwardAsync(IReadOnlyList{int}, Cache, int?)"/>
+        public float[] Forward(IReadOnlyList<int> inputIds, Cache cache, int? prefillChunkSize = null) {
+            return SyncTask.Run(ForwardAsync(inputIds, cache, prefillChunkSize, true));
+        }
+
+        internal async Task<float[]> ForwardAsync(IReadOnlyList<int> ids, Cache cache, int? prefillChunkSize, bool sync) {
+            var logits = await PrefillAsync(ids, cache, prefillChunkSize, sync);
             int vocab = logits.shape[-1];
             using Tensor<float> cpu = sync ? logits.ReadbackAndClone() : await logits.ReadbackAndCloneAsync();
             return cpu.AsReadOnlySpan()[^vocab..].ToArray();
         }
 
         /// <summary>
-        /// Schedules the runs of the model on <paramref name="ids"/>, in chunks of <see cref="PrefillChunkSize"/>.
-        /// Before it schedules the next chunk, it waits until the GPU has run the chunk before: the buffers that a
+        /// Schedules the runs of the model on <paramref name="ids"/>, in chunks of
+        /// <paramref name="prefillChunkSize"/> tokens, or in one run if it is null. Before it schedules the next chunk, it waits until the GPU has run the chunk before: the buffers that a
         /// run frees stay in GPU memory until the GPU has run the work that uses them, and the attention of each
         /// chunk needs larger ones. From the second chunk on, the cache outputs of a <see cref="DynamicCache"/> have
         /// buffers of the whole length (<see cref="ReserveCache"/>). A <see cref="StaticCache"/> has them already.
         /// </summary>
         /// <returns>The logits of the last chunk, on the device of the worker.</returns>
-        private async Task<Tensor<float>> PrefillAsync(IReadOnlyList<int> ids, Cache cache, bool sync) {
+        private async Task<Tensor<float>> PrefillAsync(IReadOnlyList<int> ids, Cache cache, int? prefillChunkSize, bool sync) {
+            if (prefillChunkSize <= 0) {
+                throw new ArgumentOutOfRangeException(nameof(prefillChunkSize), prefillChunkSize, "The chunk size must be positive.");
+            }
             int total = cache.GetSeqLength() + ids.Count;
-            int chunk = PrefillChunkSize;
+            int chunk = prefillChunkSize ?? Math.Max(ids.Count, 1);
             bool reserved = false;
             try {
                 for (int start = 0; start + chunk < ids.Count; start += chunk) {
