@@ -21,6 +21,20 @@ The ONNX export (optimum) gives the model `past_key_values.*` inputs and `presen
 
 So the cache exists once in GPU memory, not once in the cache and once more in the worker. This needs the worker from `ModelFile.CreateWorker` ([FittedModelStorage](../../tools.doji.sentis-utils/internal-docs/fitted-model-storage.md)).
 
+### StaticCache
+
+`StaticCache` is transformers' `StaticCache`. Generation uses it with `GenerationConfig.CacheImplementation = "static"`. As in transformers:
+
+- It has `max_cache_len` positions per layer: `max_length - 1`, or `GenerationConfig.MaxCacheLen` if that is more (`_prepare_cache_for_generation`). Its tensors are zeros, made on the device of the first run (`lazy_initialization`). `Clear` disposes them, and the next run makes them again.
+- Each run writes the new tokens at `cache_position` (`index_copy_`), and the attention reads all positions. The attention mask has `max_cache_len` entries: 1 for the cached and the new tokens, 0 for the free positions. The GGUF graphs hide keys whose mask is 0, as transformers' padding mask does.
+- `get_seq_length` is the number of tokens written so far.
+
+In the graph, `Attention.UpdateCache` of sentis-utils is `cache.update`: with a `DynamicCache` the past has the cached tokens only, and the layer appends; with a `StaticCache` it has all positions, and the layer writes in place. So one graph runs with both caches, as one model of transformers does. Only the graphs of `FromGguf` have the `cache_position` input. An ONNX export appends in its graph (`Concat`), so those models need a `DynamicCache` (`PreTrainedModel.SupportsStaticCache`).
+
+A float16 cache gets a cast before the first layer that reads it and after the layer that writes it ([HalfPrecision](../../tools.doji.sentis-utils/internal-docs/half-precision.md)). So a float16 static cache is still copied in each step, by the casts.
+
+A static cache makes a step faster when the context is long: a `DynamicCache` copies all keys and values of each layer in each step. Each step attends over all `max_cache_len` positions, so a static cache much longer than the text makes steps slower, and prefill chunks attend over all positions too.
+
 ### float16 cache
 
 A model with float16 weights on the GPU keeps its cache in float16 (`PreTrainedModel.CacheDataType`), as transformers and vLLM do for float16 models. `ModelFile.UseHalfPrecision` makes the `past_key_values.*` inputs and `present.*` outputs float16, with casts next to the layers that use them ([HalfPrecision](../../tools.doji.sentis-utils/internal-docs/half-precision.md)). The cache then takes half the memory. The `Cache` indexer returns `Tensor`: a `Tensor<short>` in a float16 cache.

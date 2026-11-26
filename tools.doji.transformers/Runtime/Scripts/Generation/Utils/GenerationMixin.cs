@@ -52,13 +52,12 @@ namespace Doji.AI.Transformers {
             if (_worker.backendType == BackendType.GPUCompute && config.UseCache) {
                 return await GenerateOnGpuAsync(ids, maxLength, config, stoppingCriteria, streamer, random, sync, cancellationToken);
             }
-            var cache = CreateCache();
+            var cache = CreateCache(config, maxLength);
             try {
                 while (ids.Count < maxLength) {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (!config.UseCache || RecomputesCache(ids.Count, cache.GetSeqLength())) {
-                        cache.Dispose();
-                        cache = CreateCache();
+                        cache.Clear();
                     }
                     // Like prepare_inputs_for_generation: run only the tokens that are not in the cache.
                     var newIds = ids.GetRange(cache.GetSeqLength(), ids.Count - cache.GetSeqLength());
@@ -76,6 +75,24 @@ namespace Doji.AI.Transformers {
                 streamer?.End();
             }
             return ids.ToArray();
+        }
+
+        /// <summary>
+        /// The cache of a generation, as <c>_prepare_cache_for_generation</c> of transformers picks it from
+        /// <see cref="GenerationConfig.CacheImplementation"/>: a <see cref="DynamicCache"/> by default, or a
+        /// <see cref="StaticCache"/> of <c>max_length - 1</c> positions, or <see cref="GenerationConfig.MaxCacheLen"/>
+        /// if that is more.
+        /// </summary>
+        private Cache CreateCache(GenerationConfig config, int maxLength) {
+            switch (config.CacheImplementation) {
+                case null:
+                case "dynamic":
+                    return CreateCache();
+                case "static":
+                    return CreateStaticCache(Math.Max(maxLength - 1, config.MaxCacheLen ?? 0));
+                default:
+                    throw new NotSupportedException($"The cache_implementation '{config.CacheImplementation}' is not supported. Use \"dynamic\" or \"static\".");
+            }
         }
 
         /// <summary>
@@ -119,7 +136,7 @@ namespace Doji.AI.Transformers {
         private async Task<int[]> GenerateOnGpuAsync(List<int> ids, int maxLength, GenerationConfig config, StoppingCriteriaList stoppingCriteria,
             BaseStreamer streamer, Random random, bool sync, CancellationToken cancellationToken) {
             int maxNewTokens = maxLength - ids.Count;
-            var cache = CreateCache();
+            var cache = CreateCache(config, maxLength);
             var pending = new Queue<(Task<int> token, int frame)>();
             System.Collections.IEnumerator step = null;
             try {
@@ -162,8 +179,7 @@ namespace Doji.AI.Transformers {
                                 return ids.ToArray();
                             }
                         }
-                        cache.Dispose();
-                        cache = CreateCache();
+                        cache.Clear();
                         Sample(await PrefillAsync(ids, cache, sync));
                     }
                     int latency = -1;

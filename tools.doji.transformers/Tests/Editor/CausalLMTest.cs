@@ -149,6 +149,13 @@ namespace Doji.AI.Transformers.Editor.Tests {
         /// A passed config without an end-of-sequence token stops at the model's, as transformers' <c>generate</c>.
         /// </summary>
         [Test]
+        public void StaticCache_IsNotSupported() {
+            Assert.That(_model.SupportsStaticCache, Is.False);
+            var config = new GenerationConfig { MaxNewTokens = 2, CacheImplementation = "static" };
+            Assert.That(() => _model.Generate(_prompt, config), Throws.TypeOf<System.NotSupportedException>());
+        }
+
+        [Test]
         public void Generation_StopsAtTheEosTokenOfTheModel() {
             int[] expected = _greedy;
             var modelConfig = _model.GenerationConfig;

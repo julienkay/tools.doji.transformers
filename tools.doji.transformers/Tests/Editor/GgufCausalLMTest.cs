@@ -88,5 +88,16 @@ namespace Doji.AI.Transformers.Editor.Tests {
             int[] sequence = _model.Generate(_prompt, new GenerationConfig { MaxNewTokens = _greedy.Length, EosTokenId = new[] { 248046 } });
             Assert.That(sequence[_prompt.Length..], Is.EqualTo(_greedy));
         }
+
+        /// <summary>
+        /// With <c>cache_implementation="static"</c>, the full attention layers write into a cache of fixed length,
+        /// and the linear attention layers replace their states, as with a dynamic cache.
+        /// </summary>
+        [Test]
+        public void GreedyGeneration_WithStaticCache_MatchesTransformers() {
+            var config = new GenerationConfig { MaxNewTokens = _greedy.Length, EosTokenId = new[] { 248046 }, CacheImplementation = "static" };
+            int[] sequence = _model.Generate(_prompt, config);
+            Assert.That(sequence[_prompt.Length..], Is.EqualTo(_greedy));
+        }
     }
 }

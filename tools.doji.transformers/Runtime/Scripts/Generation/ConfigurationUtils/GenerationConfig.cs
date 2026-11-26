@@ -39,6 +39,21 @@ namespace Doji.AI.Transformers {
         [JsonProperty("use_cache")]
         public bool UseCache { get; set; } = true;
 
+        /// <summary>
+        /// The cache of generation: null or <c>"dynamic"</c> for a <see cref="DynamicCache"/>, <c>"static"</c> for a
+        /// <see cref="StaticCache"/>, which writes each step in place instead of copying the cache. A static cache
+        /// needs a model with <see cref="PreTrainedModel.SupportsStaticCache"/>.
+        /// </summary>
+        [JsonProperty("cache_implementation")]
+        public string CacheImplementation { get; set; }
+
+        /// <summary>
+        /// The number of positions of a static cache, if more than <c>max_length - 1</c>, the length of one
+        /// generation. Each step of a static cache reads all its positions.
+        /// </summary>
+        [JsonProperty("max_cache_len")]
+        public int? MaxCacheLen { get; set; }
+
         [JsonProperty("temperature")]
         public float Temperature { get; set; } = 1f;
 

@@ -91,6 +91,8 @@ namespace Doji.AI.Transformers {
                     past.Add(graph.AddInput<float>(new DynamicTensorShape(1, kvHeads, -1, headDim), $"past_key_values.{i}.value"));
                 }
             }
+            // Before the weights: GgufWeights adds each weight as an input of the graph, after the inputs of the model.
+            var cachePosition = graph.AddInput<int>(new DynamicTensorShape(-1), PreTrainedModel.CachePositionInput);
 
             var hiddenStates = w.Embedding("token_embd.weight", inputIds.Reshape(new[] { -1 })).Reshape(new[] { 1, -1, hidden });
 
@@ -107,9 +109,11 @@ namespace Doji.AI.Transformers {
                 return ropeDim == headDim ? result : F.Concat(new[] { result, x[.., .., .., ropeDim..] }, -1);
             }
 
-            // A key is visible to a query at the same or a later position.
+            // A key is visible to a query at the same or a later position. As the padding mask of transformers, a key
+            // with attention_mask 0 is not visible, for example a free position of a static cache.
             var keyPositions = F.CumSum(attentionMask, 1) - 1;
-            var visible = F.LessEqual(keyPositions.Unsqueeze(1).Unsqueeze(1), positionIds.Unsqueeze(-1).Unsqueeze(1));
+            var visible = F.LogicalAnd(F.LessEqual(keyPositions.Unsqueeze(1).Unsqueeze(1), positionIds.Unsqueeze(-1).Unsqueeze(1)),
+                F.Greater(attentionMask, F.Constant(0)).Unsqueeze(1).Unsqueeze(1));
             var mask = F.Where(visible, F.Constant(0f), F.Constant(-1e9f));
 
             var outputs = new List<(FunctionalTensor, string)>();
@@ -162,8 +166,9 @@ namespace Doji.AI.Transformers {
                     var k = w.MatMul(x, p + "attn_k.weight").Reshape(new[] { 1, -1, kvHeads, headDim });
                     k = Rope(F.RMSNorm(k, w.Weight(p + "attn_k_norm.weight"), eps).Transpose(1, 2));
                     var v = w.MatMul(x, p + "attn_v.weight").Reshape(new[] { 1, -1, kvHeads, headDim }).Transpose(1, 2);
-                    var keys = F.Concat(new[] { past[2 * i], k }, 2);
-                    var values = F.Concat(new[] { past[2 * i + 1], v }, 2);
+                    // As cache.update in transformers: after the cache, or at the positions of a static cache.
+                    var keys = Attention.UpdateCache(past[2 * i], k, cachePosition);
+                    var values = Attention.UpdateCache(past[2 * i + 1], v, cachePosition);
                     outputs.Add((keys, $"present.{i}.key"));
                     outputs.Add((values, $"present.{i}.value"));
                     // Grouped-query attention: query head h reads key/value head h / (heads / kvHeads).

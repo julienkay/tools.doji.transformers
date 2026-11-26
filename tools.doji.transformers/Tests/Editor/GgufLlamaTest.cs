@@ -161,5 +161,44 @@ namespace Doji.AI.Transformers.Editor.Tests {
             int[] sequence = _model.Generate(_prompt, new GenerationConfig { MaxNewTokens = _greedy.Length });
             Assert.That(sequence[_prompt.Length..], Is.EqualTo(_greedy));
         }
+
+        /// <summary>
+        /// A static cache, with free positions after the tokens, gives the logits of a dynamic cache, in one run, in
+        /// chunks and in a step after the prompt.
+        /// </summary>
+        [Test]
+        public void Logits_WithStaticCache_MatchDynamicCache([Values(256, 4)] int chunkSize) {
+            Assert.That(_model.SupportsStaticCache, Is.True);
+            int chunk = _model.PrefillChunkSize;
+            _model.PrefillChunkSize = chunkSize;
+            try {
+                using var dynamic = _model.CreateCache();
+                using var cache = _model.CreateStaticCache(_prompt.Length + 8);
+                float tolerance = _model.CacheDataType == DataType.Short ? 3e-2f : 1e-4f;
+                TestUtils.AssertClose(_model.Forward(_prompt[..^1], dynamic), _model.Forward(_prompt[..^1], cache), tolerance, "prompt logits");
+                Assert.That(cache.GetSeqLength(), Is.EqualTo(_prompt.Length - 1));
+                TestUtils.AssertClose(_model.Forward(_prompt[^1..], dynamic), _model.Forward(_prompt[^1..], cache), tolerance, "step logits");
+                Assert.That(cache.GetSeqLength(), Is.EqualTo(_prompt.Length));
+            } finally {
+                _model.PrefillChunkSize = chunk;
+            }
+        }
+
+        /// <summary>
+        /// Greedy generation with <c>cache_implementation="static"</c> gives the tokens of transformers. The LongRoPE
+        /// model computes its cache again past the original context, in the same static cache.
+        /// </summary>
+        [Test]
+        public void GreedyGeneration_WithStaticCache_MatchesTransformers() {
+            var config = new GenerationConfig { MaxNewTokens = _greedy.Length, CacheImplementation = "static" };
+            int[] sequence = _model.Generate(_prompt, config);
+            Assert.That(sequence[_prompt.Length..], Is.EqualTo(_greedy));
+        }
+
+        [Test]
+        public void Forward_PastTheEndOfAStaticCache_Throws() {
+            using var cache = _model.CreateStaticCache(_prompt.Length - 1);
+            Assert.That(() => _model.Forward(_prompt, cache), Throws.InvalidOperationException);
+        }
     }
 }

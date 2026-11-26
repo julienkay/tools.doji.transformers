@@ -135,14 +135,17 @@ Other GGUF files (Q8_0, `FromGguf`, `BackendType.GPUCompute`, D3D12), measured i
 | [Llama-3.2-1B-Instruct-Q8_0.gguf](https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF) | 3.6–3.8 s | 47–49 tokens/s | 560 tokens/s | 600 tokens/s |
 | [Phi-3.5-mini-instruct-Q8_0.gguf](https://huggingface.co/bartowski/Phi-3.5-mini-instruct-GGUF) | 4.6–9.1 s | 18–22 tokens/s | not measured | not measured |
 
-Phi-3.5-mini-instruct-Q8_0.gguf with a prompt of 4200 tokens, longer than its original context of 4096 tokens (same setup, two runs each, measured again on 2026-11-26 with `ScaledDotProductAttention`). Peak VRAM is above idle, from `nvidia-smi`. Private bytes include the D3D12 reservation of GPU memory:
+Phi-3.5-mini-instruct-Q8_0.gguf with a prompt of 4200 tokens, longer than its original context of 4096 tokens (same setup, two to three runs each). With `StaticCache`, the cache has 4248 positions. Peak VRAM is above idle, from `nvidia-smi`. Private bytes include the D3D12 reservation of GPU memory:
 
-| Graphics API | Prefill | Peak VRAM | Peak private bytes | Decode after it |
-|---|---|---|---|---|
-| D3D12 | 211–229 tokens/s | +7.4 GB | 10.2 GB | 11.9–12.1 tokens/s |
-| D3D11 | 242–247 tokens/s | +7.4 GB | 9.9 GB | 13.2–13.7 tokens/s |
+| Graphics API | Cache | Prefill | Peak VRAM | Peak private bytes | Decode after it |
+|---|---|---|---|---|---|
+| D3D12 | `DynamicCache` | 211–229 tokens/s | +7.4 GB | 10.2 GB | 11.6–12.1 tokens/s |
+| D3D12 | `StaticCache` | 201–202 tokens/s | +7.0 GB | 9.5 GB | 16.4 tokens/s |
+| D3D11 | `DynamicCache` | 242–247 tokens/s | +7.4 GB | 9.9 GB | 13.2–13.7 tokens/s |
+| D3D11 | `StaticCache` | 231–232 tokens/s | +7.0 GB | 9.4 GB | 18.8–18.9 tokens/s |
 
 - Before the reserved cache buffers and the wait between prefill chunks, GPU memory grew by 1.1 to 1.8 GB per chunk of 256 tokens, the run paged GPU memory to RAM after about 1800 tokens, and a prompt of 4200 tokens reset the GPU (D3D12 device removed).
+- A decode step with `DynamicCache` copies the keys and values of all layers. `StaticCache` writes the new token in place. Its prefill chunks attend over all 4248 positions, so prefill is a little slower.
 - Before `ScaledDotProductAttention` of sentis-utils, decode at this length ran at 2.2 tokens/s (D3D12 and D3D11), and prefill peaked at +8.3 to +8.9 GB VRAM: each step transposed all cached keys and ran MatMul and Softmax over all keys for one query.
 - Before the tiled prefill kernels of BlockQuant, prefill of about 200 tokens ran at 565 tokens/s (Qwen2.5) and 262 tokens/s (Llama 3.2), and prompts of about 1000 tokens reset the GPU (D3D12 device removed).
 
