@@ -109,7 +109,7 @@ namespace Doji.AI.Transformers {
 
             // A key is visible to a query at the same or a later position.
             var keyPositions = F.CumSum(attentionMask, 1) - 1;
-            var visible = F.LessEqual(keyPositions.Unsqueeze(1).Unsqueeze(1).Unsqueeze(1), positionIds.Unsqueeze(-1).Unsqueeze(1).Unsqueeze(1));
+            var visible = F.LessEqual(keyPositions.Unsqueeze(1).Unsqueeze(1), positionIds.Unsqueeze(-1).Unsqueeze(1));
             var mask = F.Where(visible, F.Constant(0f), F.Constant(-1e9f));
 
             var outputs = new List<(FunctionalTensor, string)>();
@@ -167,9 +167,7 @@ namespace Doji.AI.Transformers {
                     outputs.Add((keys, $"present.{i}.key"));
                     outputs.Add((values, $"present.{i}.value"));
                     // Grouped-query attention: query head h reads key/value head h / (heads / kvHeads).
-                    var grouped = q.Reshape(new[] { 1, kvHeads, heads / kvHeads, -1, headDim });
-                    var scores = F.MatMul(grouped, keys.Unsqueeze(2).Transpose(3, 4)) * (1f / MathF.Sqrt(headDim)) + mask;
-                    var attention = F.MatMul(F.Softmax(scores, -1), values.Unsqueeze(2)).Reshape(new[] { 1, heads, -1, headDim });
+                    var attention = Attention.ScaledDotProductAttention(q, keys, values, mask, 1f / MathF.Sqrt(headDim));
                     attention = attention.Transpose(1, 2).Reshape(new[] { 1, -1, heads * headDim }) * F.Sigmoid(gate);
                     x = w.MatMul(attention, p + "attn_output.weight");
                 }

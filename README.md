@@ -135,15 +135,15 @@ Other GGUF files (Q8_0, `FromGguf`, `BackendType.GPUCompute`, D3D12), measured i
 | [Llama-3.2-1B-Instruct-Q8_0.gguf](https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF) | 3.6–3.8 s | 47–49 tokens/s | 560 tokens/s | 600 tokens/s |
 | [Phi-3.5-mini-instruct-Q8_0.gguf](https://huggingface.co/bartowski/Phi-3.5-mini-instruct-GGUF) | 4.6–9.1 s | 18–22 tokens/s | not measured | not measured |
 
-Phi-3.5-mini-instruct-Q8_0.gguf with a prompt of 4200 tokens, longer than its original context of 4096 tokens (same setup, one to two runs each). Peak VRAM is above idle, from `nvidia-smi`. Private bytes include the D3D12 reservation of GPU memory:
+Phi-3.5-mini-instruct-Q8_0.gguf with a prompt of 4200 tokens, longer than its original context of 4096 tokens (same setup, two runs each, measured again on 2026-11-26 with `ScaledDotProductAttention`). Peak VRAM is above idle, from `nvidia-smi`. Private bytes include the D3D12 reservation of GPU memory:
 
 | Graphics API | Prefill | Peak VRAM | Peak private bytes | Decode after it |
 |---|---|---|---|---|
-| D3D12 | 208–216 tokens/s | +8.8–8.9 GB | 11.6–11.7 GB | 2.2 tokens/s |
-| D3D11 | 220 tokens/s | +8.3 GB | 10.6 GB | 2.2 tokens/s |
+| D3D12 | 211–229 tokens/s | +7.4 GB | 10.2 GB | 11.9–12.1 tokens/s |
+| D3D11 | 242–247 tokens/s | +7.4 GB | 9.9 GB | 13.2–13.7 tokens/s |
 
 - Before the reserved cache buffers and the wait between prefill chunks, GPU memory grew by 1.1 to 1.8 GB per chunk of 256 tokens, the run paged GPU memory to RAM after about 1800 tokens, and a prompt of 4200 tokens reset the GPU (D3D12 device removed).
-- Decode at this length is slow: each step copies the whole cache in Concat and transposes all keys for the attention scores.
+- Before `ScaledDotProductAttention` of sentis-utils, decode at this length ran at 2.2 tokens/s (D3D12 and D3D11), and prefill peaked at +8.3 to +8.9 GB VRAM: each step transposed all cached keys and ran MatMul and Softmax over all keys for one query.
 - Before the tiled prefill kernels of BlockQuant, prefill of about 200 tokens ran at 565 tokens/s (Qwen2.5) and 262 tokens/s (Llama 3.2), and prompts of about 1000 tokens reset the GPU (D3D12 device removed).
 
 - Peak VRAM is the GPU memory that the model adds, from `nvidia-smi`. In the long-prompt table, VRAM is the memory of the whole GPU while the model holds its cache.

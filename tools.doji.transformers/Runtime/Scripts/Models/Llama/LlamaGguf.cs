@@ -162,8 +162,9 @@ namespace Doji.AI.Transformers {
 
             // A key is visible to a query at the same or a later position, and with a sliding window, to a query less
             // than the window after it.
-            var keyPositions = (F.CumSum(attentionMask, 1) - 1).Unsqueeze(1).Unsqueeze(1).Unsqueeze(1);
-            var queryPositions = positionIds.Unsqueeze(-1).Unsqueeze(1).Unsqueeze(1);
+            // The mask is (1, 1, queries, keys).
+            var keyPositions = (F.CumSum(attentionMask, 1) - 1).Unsqueeze(1).Unsqueeze(1);
+            var queryPositions = positionIds.Unsqueeze(-1).Unsqueeze(1);
             var visible = F.LessEqual(keyPositions, queryPositions);
             if (config.SlidingWindow is int window) {
                 visible = F.LogicalAnd(visible, F.Greater(keyPositions, queryPositions - window));
@@ -203,9 +204,7 @@ namespace Doji.AI.Transformers {
                 outputs.Add((keys, $"present.{i}.key"));
                 outputs.Add((values, $"present.{i}.value"));
                 // Grouped-query attention: query head h reads key/value head h / (heads / kvHeads).
-                var grouped = q.Reshape(new[] { 1, kvHeads, heads / kvHeads, -1, headDim });
-                var scores = F.MatMul(grouped, keys.Unsqueeze(2).Transpose(3, 4)) * (1f / MathF.Sqrt(headDim)) + mask;
-                var attention = F.MatMul(F.Softmax(scores, -1), values.Unsqueeze(2)).Reshape(new[] { 1, heads, -1, headDim });
+                var attention = Attention.ScaledDotProductAttention(q, keys, values, mask, 1f / MathF.Sqrt(headDim));
                 x = Linear(attention.Transpose(1, 2).Reshape(new[] { 1, -1, qSize }), p + "attn_output");
                 hiddenStates = residual + x;
 
