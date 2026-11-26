@@ -29,7 +29,15 @@ So the cache exists once in GPU memory, not once in the cache and once more in t
 - Each run writes the new tokens at `cache_position` (`index_copy_`), and the attention reads all positions. The attention mask has `max_cache_len` entries: 1 for the cached and the new tokens, 0 for the free positions. The GGUF graphs hide keys whose mask is 0, as transformers' padding mask does.
 - `get_seq_length` is the number of tokens written so far.
 
-In the graph, `Attention.UpdateCache` of sentis-utils is `cache.update`: with a `DynamicCache` the past has the cached tokens only, and the layer appends; with a `StaticCache` it has all positions, and the layer writes in place. So one graph runs with both caches, as one model of transformers does. Only the graphs of `FromGguf` have the `cache_position` input. An ONNX export appends in its graph (`Concat`), so those models need a `DynamicCache` (`PreTrainedModel.SupportsStaticCache`).
+In the graph, `Attention.UpdateCache` of sentis-utils is `cache.update`: with a `DynamicCache` the past has the cached tokens only, and the layer appends; with a `StaticCache` it has all positions, and the layer writes in place. So one graph runs with both caches, as one model of transformers does. The graphs of `FromGguf` have the `cache_position` input.
+
+An ONNX export (and a `.sentis` file made from one) has no `cache_position`: it appends the cache with a Concat, and computes the positions of the queries in the causal mask from the length of `attention_mask` (`Range(0, tokens) + mask length - tokens`). With a static cache, the mask has `max_cache_len` entries, so those positions would be wrong. When a model loads from a `ModelFile`, `ExportedAttention` changes the graph as transformers runs the model:
+
+- `ModelFile.UseScaledDotProductAttention` replaces the eager attention with `ScaledDotProductAttention`, as `attn_implementation="sdpa"`, without the Transpose and `repeat_kv` of the key and value.
+- `ModelFile.UseUpdateCache` replaces each Concat of a `past_key_values.*` input with `UpdateCache`, and adds the input `cache_position`.
+- The causal mask takes the query positions from `cache_position`, as `create_causal_mask` does. The graph is found by its layers: LessOrEqual of the key positions (a Range over the mask) and the query positions (an Add of a Range).
+
+A graph without exactly one such mask, or with a cache input that something else reads, keeps its Concats and needs a `DynamicCache` (`PreTrainedModel.SupportsStaticCache`).
 
 A static cache makes a step faster when the context is long: a `DynamicCache` copies all keys and values of each layer in each step. Each step attends over all `max_cache_len` positions, so a static cache much longer than the text makes steps slower, and prefill chunks attend over all positions too.
 
@@ -37,7 +45,7 @@ A static cache makes a step faster when the context is long: a `DynamicCache` co
 
 A model with float16 weights on the GPU keeps its cache in float16 (`PreTrainedModel.CacheDataType`), as transformers and vLLM do for float16 models. `ModelFile.UseHalfPrecision` makes the `past_key_values.*` inputs and `present.*` outputs float16, with casts next to the layers that use them ([HalfPrecision](../../tools.doji.sentis-utils/internal-docs/half-precision.md)). The cache then takes half the memory. The `Cache` indexer returns `Tensor`: a `Tensor<short>` in a float16 cache.
 
-In the GGUF graphs, the cache goes only through `Attention.UpdateCache` and into `Attention.ScaledDotProductAttention`, which read and write float16, so `HalfPrecision` adds no casts there: a step does not convert the cache to float32 and back, and a `StaticCache` is written in place. The new keys and values go into the float16 cache before the attention reads them, so the keys and values of the same run are rounded to float16 too, as in a float16 model of transformers. The ONNX exports concatenate the cache in their graph, so they keep the casts.
+In the GGUF graphs, the cache goes only through `Attention.UpdateCache` and into `Attention.ScaledDotProductAttention`, which read and write float16, so `HalfPrecision` adds no casts there: a step does not convert the cache to float32 and back, and a `StaticCache` is written in place. The new keys and values go into the float16 cache before the attention reads them, so the keys and values of the same run are rounded to float16 too, as in a float16 model of transformers. The models from ONNX and `.sentis` files get the same graph from `ExportedAttention`, so they have no casts either.
 
 ## Chunked prefill
 

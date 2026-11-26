@@ -95,7 +95,7 @@ namespace Doji.AI.Transformers {
         /// never in managed memory. The file can be disposed afterwards.
         /// </summary>
         protected PreTrainedModel(ModelFile file, PretrainedConfig config, GenerationConfig generationConfig, BackendType backend)
-            : this(file?.Inputs, file?.Outputs, config, generationConfig) {
+            : this(ExportedAttention.Use(file, config)?.Inputs, file?.Outputs, config, generationConfig) {
             // Like transformers and vLLM, a float16 model keeps its KV cache in float16, which halves its memory.
             // The states of linear attention layers stay float32, as transformers keeps them.
             if (backend == BackendType.GPUCompute && file.HasHalfPrecisionWeights) {

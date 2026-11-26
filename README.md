@@ -72,7 +72,7 @@ The text generation sample lists Qwen3.5-0.8B-Q8_0.gguf as an optional model.
 
 #### KV cache and long prompts
 
-As in transformers, `cache_implementation` picks the KV cache of generation. The default `DynamicCache` grows with each token, so each step copies the keys and values. A `StaticCache` has a fixed length and writes each step in place, so steps stay fast in a long context. The models of `FromGguf` support it (`PreTrainedModel.SupportsStaticCache`):
+As in transformers, `cache_implementation` picks the KV cache of generation. The default `DynamicCache` grows with each token, so each step copies the keys and values. A `StaticCache` has a fixed length and writes each step in place, so steps stay fast in a long context. The models of `FromGguf`, and the ONNX and `.sentis` exports of this package, support it (`PreTrainedModel.SupportsStaticCache`):
 
 ```csharp
 var config = new GenerationConfig { MaxNewTokens = 256, CacheImplementation = "static" };
@@ -162,10 +162,20 @@ Phi-3.5-mini-instruct-Q8_0.gguf with a prompt of 4200 tokens, longer than its or
 - Before `ScaledDotProductAttention` of sentis-utils, decode at this length ran at 2.2 tokens/s (D3D12 and D3D11), and prefill peaked at +8.3 to +8.9 GB VRAM: each step transposed all cached keys and ran MatMul and Softmax over all keys for one query.
 - Before the tiled prefill kernels of BlockQuant, prefill of about 200 tokens ran at 565 tokens/s (Qwen2.5) and 262 tokens/s (Llama 3.2), and prompts of about 1000 tokens reset the GPU (D3D12 device removed).
 
+SmolLM2-1.7B-Instruct-sentis-float16 with a prompt of 4200 tokens (same setup, D3D12, two runs each, one run of the earlier version). With `StaticCache`, the cache has 4248 positions:
+
+| Version | Cache | Prefill | Peak VRAM | Peak private bytes | Decode after it |
+|---|---|---|---|---|---|
+| Eager attention of the export (before `ExportedAttention`) | `DynamicCache` | 536 tokens/s | +6.1 GB | 9.2 GB | 6.3–6.8 tokens/s |
+| `ScaledDotProductAttention`, `UpdateCache` | `DynamicCache` | 621–646 tokens/s | +5.0 GB | 7.7 GB | 9.0–9.9 tokens/s |
+| `ScaledDotProductAttention`, `UpdateCache` | `StaticCache` | 571–577 tokens/s | +4.9 GB | 7.5 GB | 9.4–10.5 tokens/s |
+
+- The eager attention of the export transposed and copied the keys of each layer in each step, and cast the float16 cache to float32 and back. With the earlier version, the model had no `cache_position` input, so it ran with `DynamicCache` only.
+
 - Peak VRAM is the GPU memory that the model adds, from `nvidia-smi`. In the long-prompt table, VRAM is the memory of the whole GPU while the model holds its cache.
 - Peak RAM is the resident memory (working set) that the Editor process adds while it loads and runs the model.
 - D3D12 is the default graphics API of Unity 6 on Windows. On D3D12, GPU memory that a model frees during a long prompt can't be reused in the same frame, so long prompts need more VRAM. To use D3D11, turn off *Auto Graphics API for Windows* in the Player settings and put Direct3D11 first, or start the Editor with `-force-d3d11`.
-- Measured on 2026-11-24 (the release Player tables of SmolLM2 and the Qwen3.5 load table on 2026-11-25, its BF16 rows and the tables of other GGUF files on 2026-11-26) with `BackendType.GPUCompute`, Unity 6000.6.4f1, an NVIDIA GeForce RTX 3060 (12 GB) and an Intel Core i7-4790K. The D3D11 numbers come from one run per model.
+- Measured on 2026-11-24 (the release Player tables of SmolLM2 and the Qwen3.5 load table on 2026-11-25, its BF16 rows, the tables of other GGUF files and the long-prompt table of SmolLM2-1.7B on 2026-11-26) with `BackendType.GPUCompute`, Unity 6000.6.4f1, an NVIDIA GeForce RTX 3060 (12 GB) and an Intel Core i7-4790K. The D3D11 numbers come from one run per model.
 
 ## Roadmap:
 

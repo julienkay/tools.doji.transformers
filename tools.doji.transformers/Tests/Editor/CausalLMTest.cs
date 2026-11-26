@@ -146,15 +146,33 @@ namespace Doji.AI.Transformers.Editor.Tests {
         }
 
         /// <summary>
-        /// A passed config without an end-of-sequence token stops at the model's, as transformers' <c>generate</c>.
+        /// The ONNX export gets a <c>cache_position</c> input (<see cref="ExportedAttention"/>), so a static cache,
+        /// with free positions after the tokens, gives the logits of a dynamic cache, in one run, in chunks and in a
+        /// step after the prompt.
         /// </summary>
         [Test]
-        public void StaticCache_IsNotSupported() {
-            Assert.That(_model.SupportsStaticCache, Is.False);
-            var config = new GenerationConfig { MaxNewTokens = 2, CacheImplementation = "static" };
-            Assert.That(() => _model.Generate(_prompt, config), Throws.TypeOf<System.NotSupportedException>());
+        public void Logits_WithStaticCache_MatchDynamicCache([Values(null, 4)] int? chunkSize) {
+            Assert.That(_model.SupportsStaticCache, Is.True);
+            using var dynamic = _model.CreateCache();
+            using var cache = _model.CreateStaticCache(_prompt.Length + 8);
+            float tolerance = 1e-4f;
+            TestUtils.AssertClose(_model.Forward(_prompt[..^1], dynamic, chunkSize), _model.Forward(_prompt[..^1], cache, chunkSize), tolerance, "prompt logits");
+            Assert.That(cache.GetSeqLength(), Is.EqualTo(_prompt.Length - 1));
+            TestUtils.AssertClose(_model.Forward(_prompt[^1..], dynamic), _model.Forward(_prompt[^1..], cache), tolerance, "step logits");
+            Assert.That(cache.GetSeqLength(), Is.EqualTo(_prompt.Length));
         }
 
+        /// <summary>Greedy generation with <c>cache_implementation="static"</c> gives the tokens of transformers.</summary>
+        [Test]
+        public void GreedyGeneration_WithStaticCache_MatchesTransformers() {
+            var config = new GenerationConfig { MaxNewTokens = _greedy.Length, EosTokenId = new[] { _eos }, CacheImplementation = "static" };
+            int[] sequence = _model.Generate(_prompt, config);
+            Assert.That(sequence[_prompt.Length..], Is.EqualTo(_greedy));
+        }
+
+        /// <summary>
+        /// A passed config without an end-of-sequence token stops at the model's, as transformers' <c>generate</c>.
+        /// </summary>
         [Test]
         public void Generation_StopsAtTheEosTokenOfTheModel() {
             int[] expected = _greedy;
