@@ -133,14 +133,23 @@ Other GGUF files (Q8_0, `FromGguf`, `BackendType.GPUCompute`, D3D12), measured i
 |---|---|---|---|---|
 | [qwen2.5-0.5b-instruct-q8_0.gguf](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) | 2.8–3.0 s | 31–45 tokens/s | 1140–1180 tokens/s | 930–1000 tokens/s |
 | [Llama-3.2-1B-Instruct-Q8_0.gguf](https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF) | 3.6–3.8 s | 47–49 tokens/s | 560 tokens/s | 600 tokens/s |
-| [Phi-3.5-mini-instruct-Q8_0.gguf](https://huggingface.co/bartowski/Phi-3.5-mini-instruct-GGUF) | 4.6–9.1 s | 18–22 tokens/s | not measured | not measured: RAM grows past the RAM limit of the run at 2048 tokens |
+| [Phi-3.5-mini-instruct-Q8_0.gguf](https://huggingface.co/bartowski/Phi-3.5-mini-instruct-GGUF) | 4.6–9.1 s | 18–22 tokens/s | not measured | not measured |
 
+Phi-3.5-mini-instruct-Q8_0.gguf with a prompt of 4200 tokens, longer than its original context of 4096 tokens (same setup, one to two runs each). Peak VRAM is above idle, from `nvidia-smi`. Private bytes include the D3D12 reservation of GPU memory:
+
+| Graphics API | Prefill | Peak VRAM | Peak private bytes | Decode after it |
+|---|---|---|---|---|
+| D3D12 | 208–216 tokens/s | +8.8–8.9 GB | 11.6–11.7 GB | 2.2 tokens/s |
+| D3D11 | 220 tokens/s | +8.3 GB | 10.6 GB | 2.2 tokens/s |
+
+- Before the reserved cache buffers and the wait between prefill chunks, GPU memory grew by 1.1 to 1.8 GB per chunk of 256 tokens, the run paged GPU memory to RAM after about 1800 tokens, and a prompt of 4200 tokens reset the GPU (D3D12 device removed).
+- Decode at this length is slow: each step copies the whole cache in Concat and transposes all keys for the attention scores.
 - Before the tiled prefill kernels of BlockQuant, prefill of about 200 tokens ran at 565 tokens/s (Qwen2.5) and 262 tokens/s (Llama 3.2), and prompts of about 1000 tokens reset the GPU (D3D12 device removed).
 
 - Peak VRAM is the GPU memory that the model adds, from `nvidia-smi`. In the long-prompt table, VRAM is the memory of the whole GPU while the model holds its cache.
 - Peak RAM is the resident memory (working set) that the Editor process adds while it loads and runs the model.
 - D3D12 is the default graphics API of Unity 6 on Windows. On D3D12, GPU memory that a model frees during a long prompt can't be reused in the same frame, so long prompts need more VRAM. To use D3D11, turn off *Auto Graphics API for Windows* in the Player settings and put Direct3D11 first, or start the Editor with `-force-d3d11`.
-- Measured on 2026-11-24 (the release Player tables of SmolLM2 and the Qwen3.5 load table on 2026-11-25, its BF16 rows and the table of other GGUF files on 2026-11-26) with `BackendType.GPUCompute`, Unity 6000.6.4f1, an NVIDIA GeForce RTX 3060 (12 GB) and an Intel Core i7-4790K. The D3D11 numbers come from one run per model.
+- Measured on 2026-11-24 (the release Player tables of SmolLM2 and the Qwen3.5 load table on 2026-11-25, its BF16 rows and the tables of other GGUF files on 2026-11-26) with `BackendType.GPUCompute`, Unity 6000.6.4f1, an NVIDIA GeForce RTX 3060 (12 GB) and an Intel Core i7-4790K. The D3D11 numbers come from one run per model.
 
 ## Roadmap:
 

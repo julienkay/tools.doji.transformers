@@ -16,7 +16,9 @@ namespace Doji.AI.Transformers {
         /// as transformers' <c>generate</c> does for one sequence.
         /// </summary>
         /// <param name="inputIds">The prompt, for example from <see cref="PreTrainedTokenizerBase.Encode"/>.</param>
-        /// <param name="generationConfig">The settings. Null uses <see cref="GenerationConfig"/>.</param>
+        /// <param name="generationConfig">The settings. Null uses <see cref="GenerationConfig"/>. The fields that it
+        /// leaves at their default value come from <see cref="GenerationConfig"/>
+        /// (<see cref="Transformers.GenerationConfig.WithDefaultsFrom"/>).</param>
         /// <param name="streamer">Gets the prompt, then each new token, for example a <see cref="TextStreamer"/>.</param>
         /// <param name="random">The random numbers for sampling. Pass a seeded one for repeatable results.</param>
         /// <returns>The prompt followed by the new tokens.</returns>
@@ -35,7 +37,8 @@ namespace Doji.AI.Transformers {
             if (inputIds == null || inputIds.Count == 0) {
                 throw new ArgumentException("The prompt has no tokens.", nameof(inputIds));
             }
-            var config = generationConfig ?? GenerationConfig;
+            // Like transformers: the fields that a passed config leaves at their default come from the model's config.
+            var config = generationConfig?.WithDefaultsFrom(GenerationConfig) ?? GenerationConfig;
             if (config.NumBeams != 1) {
                 throw new NotSupportedException("Beam search is not supported. Set `num_beams` to 1.");
             }
@@ -124,7 +127,7 @@ namespace Doji.AI.Transformers {
                     return ids.ToArray();
                 }
                 cancellationToken.ThrowIfCancellationRequested();
-                var logits = Prefill(ids, cache);
+                var logits = await PrefillAsync(ids, cache, sync);
                 var settings = new GpuSampler.Key(config);
                 int vocabSize = logits.shape[-1];
                 if (_sampler == null || !_sampler.Settings.Equals(settings) || _sampler.VocabSize != vocabSize) {
@@ -161,7 +164,7 @@ namespace Doji.AI.Transformers {
                         }
                         cache.Dispose();
                         cache = CreateCache();
-                        Sample(Prefill(ids, cache));
+                        Sample(await PrefillAsync(ids, cache, sync));
                     }
                     int latency = -1;
                     int steps = 0;

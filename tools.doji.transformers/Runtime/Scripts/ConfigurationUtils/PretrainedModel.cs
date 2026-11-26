@@ -49,6 +49,15 @@ namespace Doji.AI.Transformers {
         /// </summary>
         private readonly CommandBuffer _commandBuffer;
         private readonly int _inputIds, _attentionMask, _positionIds, _logits;
+        /// <summary>The index of the <see cref="SequenceLengthInput"/> input, or -1 if the model has none.</summary>
+        private readonly int _sequenceLength;
+
+        /// <summary>
+        /// The name of an optional input of shape (1): the length of the sequence that a run is part of, past tokens
+        /// included. A chunk of a prompt gets the length of the whole prompt. A model with LongRoPE reads it to pick
+        /// its factors, where transformers reads the largest position id + 1 of a run that has the whole prompt.
+        /// </summary>
+        internal const string SequenceLengthInput = "sequence_length";
         private readonly int[] _pastInputs, _presentOutputs;
 
         /// <summary>
@@ -123,6 +132,7 @@ namespace Doji.AI.Transformers {
             _attentionMask = Input("attention_mask");
             _positionIds = Input("position_ids");
             _logits = Output("logits");
+            _sequenceLength = inputs.IndexOf(SequenceLengthInput);
             int layers = text.NumHiddenLayers;
             _pastInputs = new int[2 * layers];
             _presentOutputs = new int[2 * layers];
@@ -175,14 +185,23 @@ namespace Doji.AI.Transformers {
         /// <inheritdoc cref="ForwardAsync(IReadOnlyList{int}, DynamicCache)"/>
         public float[] Forward(IReadOnlyList<int> inputIds, DynamicCache cache) => SyncTask.Run(ForwardAsync(inputIds, cache, true));
 
+        /// <summary>The default of <see cref="PrefillChunkSize"/>.</summary>
+        public const int DefaultPrefillChunkSize = 256;
+
+        private int _prefillChunkSize = DefaultPrefillChunkSize;
+
         /// <summary>
-        /// The most tokens of a prompt that one run of the model reads. A longer prompt runs in chunks, as vLLM's and
-        /// llama.cpp's chunked prefill do, so the activations and logits of one run stay small.
+        /// The most tokens of a prompt that one run of the model reads, 256 by default. A longer prompt runs in
+        /// chunks, as vLLM's chunked prefill and llama.cpp's batch size do, so the activations of one run stay small.
+        /// Larger chunks can be faster and take more memory.
         /// </summary>
-        public const int PrefillChunkSize = 256;
+        public int PrefillChunkSize {
+            get => _prefillChunkSize;
+            set => _prefillChunkSize = value > 0 ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "The chunk size must be positive.");
+        }
 
         internal async Task<float[]> ForwardAsync(IReadOnlyList<int> ids, DynamicCache cache, bool sync) {
-            var logits = Prefill(ids, cache);
+            var logits = await PrefillAsync(ids, cache, sync);
             int vocab = logits.shape[-1];
             using Tensor<float> cpu = sync ? logits.ReadbackAndClone() : await logits.ReadbackAndCloneAsync();
             return cpu.AsReadOnlySpan()[^vocab..].ToArray();
@@ -190,15 +209,73 @@ namespace Doji.AI.Transformers {
 
         /// <summary>
         /// Schedules the runs of the model on <paramref name="ids"/>, in chunks of <see cref="PrefillChunkSize"/>.
+        /// Before it schedules the next chunk, it waits until the GPU has run the chunk before: the buffers that a
+        /// run frees stay in GPU memory until the GPU has run the work that uses them, and the attention of each
+        /// chunk needs larger ones. From the second chunk on, the cache outputs have buffers of the whole length
+        /// (<see cref="ReserveCache"/>).
         /// </summary>
         /// <returns>The logits of the last chunk, on the device of the worker.</returns>
-        private Tensor<float> Prefill(IReadOnlyList<int> ids, DynamicCache cache) {
-            for (int start = 0; start + PrefillChunkSize < ids.Count; start += PrefillChunkSize) {
-                Run(ids.Skip(start).Take(PrefillChunkSize).ToArray(), cache);
+        private async Task<Tensor<float>> PrefillAsync(IReadOnlyList<int> ids, DynamicCache cache, bool sync) {
+            int total = cache.GetSeqLength() + ids.Count;
+            int chunk = PrefillChunkSize;
+            bool reserved = false;
+            try {
+                for (int start = 0; start + chunk < ids.Count; start += chunk) {
+                    Run(ids.Skip(start).Take(chunk).ToArray(), cache, total);
+                    reserved = reserved || ReserveCache(cache, total);
+                    await WaitForGpuAsync(_worker.PeekOutput(_logits), sync);
+                }
+                int last = (ids.Count - 1) / chunk * chunk;
+                Run(last == 0 && ids is int[] all ? all : ids.Skip(last).ToArray(), cache, total);
+            } finally {
+                if (reserved) {
+                    for (int i = 0; i < _presentOutputs.Length; i++) {
+                        _worker.ClearOutputReservation(_presentOutputs[i]);
+                    }
+                }
             }
-            int last = (ids.Count - 1) / PrefillChunkSize * PrefillChunkSize;
-            Run(last == 0 && ids is int[] all ? all : ids.Skip(last).ToArray(), cache);
             return (Tensor<float>)_worker.PeekOutput(_logits);
+        }
+
+        /// <summary>
+        /// Waits until the GPU has computed <paramref name="tensor"/>, with a readback of its first value. Does
+        /// nothing for a tensor on the CPU.
+        /// </summary>
+        private static async Task WaitForGpuAsync(Tensor tensor, bool sync) {
+            if (tensor?.dataOnBackend is not ComputeTensorData gpu) {
+                return;
+            }
+            var request = AsyncGPUReadback.Request(gpu.buffer, sizeof(int), 0);
+            if (sync) {
+                request.WaitForCompletion();
+                return;
+            }
+            while (!request.done) {
+                await Awaitable.NextFrameAsync();
+            }
+        }
+
+        /// <summary>
+        /// Reserves the GPU memory of the keys and values of <paramref name="length"/> tokens for the attention
+        /// layers' outputs, so that chunked prefill does not hold the cache twice during a run
+        /// (<see cref="WorkerUtils.TryReserveOutput"/>). The keys and values of the sequence are axis 2.
+        /// </summary>
+        /// <returns>True if the worker reserved them.</returns>
+        private bool ReserveCache(DynamicCache cache, int length) {
+            bool reserved = false;
+            for (int i = 0; i < cache.NumLayers; i++) {
+                var (key, value) = cache[i];
+                if (cache.IsLinearAttention(i) || key == null || value == null) {
+                    continue;
+                }
+                var keyShape = key.shape;
+                keyShape[2] = length;
+                var valueShape = value.shape;
+                valueShape[2] = length;
+                reserved |= _worker.TryReserveOutput(_presentOutputs[2 * i], keyShape, key.dataType);
+                reserved |= _worker.TryReserveOutput(_presentOutputs[2 * i + 1], valueShape, value.dataType);
+            }
+            return reserved;
         }
 
         /// <summary>
@@ -206,16 +283,18 @@ namespace Doji.AI.Transformers {
         /// The worker takes the keys and values of the cache and frees each after the layer that reads it, and the
         /// cache takes the new ones from the worker, so the cache is not in memory twice.
         /// </summary>
-        private void Run(int[] ids, DynamicCache cache) {
+        /// <param name="sequenceLength">The length of the sequence that this run is part of, if it is longer than
+        /// the cache and <paramref name="ids"/>: the length of the whole prompt for a chunk of it.</param>
+        private void Run(int[] ids, DynamicCache cache, int sequenceLength = 0) {
             using var inputIds = new Tensor<int>(new TensorShape(1, ids.Length), ids);
-            Run(inputIds, cache);
+            Run(inputIds, cache, sequenceLength);
         }
 
         /// <inheritdoc cref="Run(int[], DynamicCache)"/>
         /// <param name="inputIds">The token ids, shape (1, tokens). They can be on the GPU, for example the token
         /// that <see cref="GpuSampler"/> picked.</param>
-        private void Run(Tensor<int> inputIds, DynamicCache cache) {
-            var (attentionMask, positionIds) = SetInputs(inputIds, cache);
+        private void Run(Tensor<int> inputIds, DynamicCache cache, int sequenceLength = 0) {
+            var (attentionMask, positionIds, length) = SetInputs(inputIds, cache, sequenceLength);
             try {
                 if (_commandBuffer != null) {
                     _commandBuffer.ScheduleWorker(_worker);
@@ -230,6 +309,7 @@ namespace Doji.AI.Transformers {
             } finally {
                 attentionMask.Dispose();
                 positionIds.Dispose();
+                length?.Dispose();
             }
             TakePresent(cache);
         }
@@ -240,7 +320,7 @@ namespace Doji.AI.Transformers {
         /// cache has the new keys and values, when <c>MoveNext</c> returns false.
         /// </summary>
         private System.Collections.IEnumerator RunInParts(Tensor<int> inputIds, DynamicCache cache, Func<bool> endPart) {
-            var (attentionMask, positionIds) = SetInputs(inputIds, cache);
+            var (attentionMask, positionIds, length) = SetInputs(inputIds, cache, 0);
             System.Collections.IEnumerator schedule = null;
             try {
                 schedule = _commandBuffer.ScheduleInParts(_worker, endPart);
@@ -261,6 +341,7 @@ namespace Doji.AI.Transformers {
                 (schedule as IDisposable)?.Dispose();
                 attentionMask.Dispose();
                 positionIds.Dispose();
+                length?.Dispose();
             }
             TakePresent(cache);
         }
@@ -268,11 +349,17 @@ namespace Doji.AI.Transformers {
         /// <summary>
         /// Sets the inputs of one run, and gives the keys and values of the cache to the worker.
         /// </summary>
-        /// <returns>The attention mask and position ids, to dispose after the run is scheduled.</returns>
-        private (Tensor<int>, Tensor<int>) SetInputs(Tensor<int> inputIds, DynamicCache cache) {
+        /// <returns>The attention mask, the position ids and the sequence length (null if the model has no such
+        /// input), to dispose after the run is scheduled.</returns>
+        private (Tensor<int>, Tensor<int>, Tensor<int>) SetInputs(Tensor<int> inputIds, DynamicCache cache, int sequenceLength) {
             int count = inputIds.shape[1];
             int past = cache.GetSeqLength();
             int total = past + count;
+            Tensor<int> length = null;
+            if (_sequenceLength >= 0) {
+                length = new Tensor<int>(new TensorShape(1), new[] { Math.Max(total, sequenceLength) });
+                _worker.SetInput(_sequenceLength, length);
+            }
             var attentionMask = new Tensor<int>(new TensorShape(1, total), Enumerable.Repeat(1, total).ToArray());
             var positionIds = new Tensor<int>(new TensorShape(1, count), Enumerable.Range(past, count).ToArray());
             _worker.SetInput(_inputIds, inputIds);
@@ -286,7 +373,7 @@ namespace Doji.AI.Transformers {
                     cache.Forget(i);
                 }
             }
-            return (attentionMask, positionIds);
+            return (attentionMask, positionIds, length);
         }
 
         /// <summary>

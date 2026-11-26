@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using NUnit.Framework;
 using Unity.InferenceEngine;
 
@@ -128,6 +129,31 @@ namespace Doji.AI.Transformers.Editor.Tests {
             // the keys and values of the same run are not. The large weights of the tiny models spread the logits.
             float tolerance = _model.CacheDataType == DataType.Short ? 3e-2f : 1e-3f;
             TestUtils.AssertClose(full, cached, tolerance, "logits");
+        }
+
+        /// <summary>
+        /// A prompt read in chunks gives the logits of one run on the whole prompt. With LongRoPE, the prompt is
+        /// longer than the original context, so every chunk uses the long factors, as the run on the whole prompt
+        /// does in transformers.
+        /// </summary>
+        [Test]
+        public void Logits_OfChunkedPrefill_MatchOneRun() {
+            int[] ids = Enumerable.Range(0, 30).Select(i => _prompt[i % _prompt.Length]).ToArray();
+            using var whole = _model.CreateCache();
+            float[] expected = _model.Forward(ids, whole);
+            int chunkSize = _model.PrefillChunkSize;
+            _model.PrefillChunkSize = 4;
+            try {
+                using var chunked = _model.CreateCache();
+                float[] logits = _model.Forward(ids, chunked);
+                Assert.That(chunked.GetSeqLength(), Is.EqualTo(ids.Length));
+                // In a float16 cache, the keys and values of the earlier chunks are rounded to float16, those of one
+                // run are not, as in Logits_WithCache_MatchWithoutCache with more chunks.
+                float tolerance = _model.CacheDataType == DataType.Short ? 5e-2f : 1e-3f;
+                TestUtils.AssertClose(expected, logits, tolerance, "logits");
+            } finally {
+                _model.PrefillChunkSize = chunkSize;
+            }
         }
 
         [Test]

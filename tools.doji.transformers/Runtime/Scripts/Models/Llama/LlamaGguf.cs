@@ -107,6 +107,9 @@ namespace Doji.AI.Transformers {
                 past.Add(graph.AddInput<float>(new DynamicTensorShape(1, kvHeads, -1, headDim), $"past_key_values.{i}.value"));
             }
 
+            // Before the weights: GgufWeights adds each weight as an input of the graph, after the inputs of the model.
+            var sequenceLength = longRope ? graph.AddInput<int>(new DynamicTensorShape(1), PreTrainedModel.SequenceLengthInput) : null;
+
             var hiddenStates = w.Embedding("token_embd.weight", inputIds.Reshape(new[] { -1 })).Reshape(new[] { 1, -1, hidden });
 
             // Rotary embedding of the first ropeDim values of each head. The llama3 rope scaling of Llama 3.1 and
@@ -119,11 +122,12 @@ namespace Doji.AI.Transformers {
             float ropeScale = 1f;
             if (longRope) {
                 // LongRoPE of the long-context Phi-3 models, as transformers' dynamic longrope update: each frequency
-                // is divided by its long factor when the sequence is longer than the original context (the largest
-                // position of this run + 1), and by its short factor otherwise. cos and sin are scaled by the
-                // attention factor.
+                // is divided by its long factor when the sequence is longer than the original context, and by its
+                // short factor otherwise. cos and sin are scaled by the attention factor. transformers takes the
+                // length from the largest position of the run + 1. The input sequence_length gives it here, because a
+                // chunk of a long prompt is a run of its own and must use the factors of the whole prompt.
                 int original = file.GetValue<int>($"{arch}.rope.scaling.original_context_length");
-                var longSequence = F.Greater(F.ReduceMax(positionIds, new[] { 0, 1 }, keepdim: false) + 1, F.Constant(original));
+                var longSequence = F.Greater(sequenceLength, F.Constant(original));
                 invFreq /= F.Where(longSequence, w.Weight("rope_factors_long.weight", ropeDim / 2), w.Weight("rope_factors_short.weight", ropeDim / 2));
                 float scale = (float)config.MaxPositionEmbeddings / original;
                 ropeScale = file.GetValue($"{arch}.rope.scaling.attn_factor",

@@ -29,7 +29,7 @@ A model with float16 weights on the GPU keeps its cache in float16 (`PreTrainedM
 
 ### What it does
 
-The first run reads the whole prompt. For a long prompt, the activations and the logits of all its tokens at once can be bigger than the cache. `ForwardAsync` runs a long prompt in chunks of `PrefillChunkSize` (256) tokens, each after the cache of the ones before. The result is the same as one run; only the peak memory is lower.
+The first run reads the whole prompt. For a long prompt, the activations and the logits of all its tokens at once can be bigger than the cache. `ForwardAsync` runs a long prompt in chunks of `PrefillChunkSize` (default 256) tokens, each after the cache of the ones before. The result is the same as one run; only the peak memory is lower.
 
 ### Similar approach
 
@@ -37,7 +37,13 @@ The first run reads the whole prompt. For a long prompt, the activations and the
 
 ### How it works
 
-It's a plain loop over `Run(chunk, cache)` with the cache passed along. Positions and the attention mask cover past plus new tokens. If a run throws, the cache is cleared, because the worker may already have freed the keys and values it was given.
+It's a loop over `Run(chunk, cache)` with the cache passed along. Positions and the attention mask cover past plus new tokens. If a run throws, the cache is cleared, because the worker may already have freed the keys and values it was given. Three more things keep a long prompt correct and its memory down. Phi-3.5-mini Q8_0 at 4200 tokens on a 12 GB GPU needed both of the first two: without either one, D3D12 removed the device.
+
+- **Reserved cache buffers.** After the first chunk, `ReserveCache` reserves the key and value outputs at the length of the whole prompt (`WorkerUtils.TryReserveOutput` of sentis-utils). Each layer's old cache is freed after the layer, and the next layer's new cache takes its buffer. Without it, every chunk allocated a new cache for all layers while the old one was still in the pool, so the GPU held the cache twice.
+- **A wait between chunks.** Before it schedules the next chunk, `PrefillAsync` waits until the GPU has run the last one (a readback of 4 bytes of the logits). The buffers a run frees stay allocated until the GPU has run the work that uses them, and the attention scores of each chunk are larger than those of the chunk before. Without the wait, all chunks were queued at once and their freed buffers added up: D3D12 removed the device.
+- **The sequence length.** LongRoPE picks its factors from the length of the sequence. transformers runs the whole prompt at once and takes the largest position + 1. A chunk only has its own positions, so the GGUF graphs with LongRoPE have an input `sequence_length`, which `PrefillAsync` sets to the length of the whole prompt, and a decode step to the cache length + 1. Before, the chunks of a prompt longer than the original context used the short factors until the last chunk, and Phi-3.5 answered with newlines.
+
+`PrefillChunkSize` (256 by default) sets the chunk size per model.
 
 ## Known limit on D3D12: fragmentation
 

@@ -100,7 +100,7 @@ namespace Doji.AI.Transformers.Editor.Tests {
         /// </summary>
         [Test]
         public void Logits_OfChunkedPrefill_MatchOneTokenAtATime() {
-            int length = PreTrainedModel.PrefillChunkSize + 40;
+            int length = _model.PrefillChunkSize + 40;
             int[] ids = Enumerable.Range(0, length).Select(i => _prompt[i % _prompt.Length]).ToArray();
             using var chunked = _model.CreateCache();
             float[] logits = _model.Forward(ids, chunked);
@@ -143,6 +143,23 @@ namespace Doji.AI.Transformers.Editor.Tests {
             int[] expected = _greedy;
             int[] sequence = _model.Generate(_prompt, new GenerationConfig { MaxNewTokens = 8, EosTokenId = new[] { expected[1] } });
             Assert.That(sequence[_prompt.Length..], Is.EqualTo(expected[..2]));
+        }
+
+        /// <summary>
+        /// A passed config without an end-of-sequence token stops at the model's, as transformers' <c>generate</c>.
+        /// </summary>
+        [Test]
+        public void Generation_StopsAtTheEosTokenOfTheModel() {
+            int[] expected = _greedy;
+            var modelConfig = _model.GenerationConfig;
+            _model.GenerationConfig = modelConfig.Clone();
+            _model.GenerationConfig.EosTokenId = new[] { expected[1] };
+            try {
+                int[] sequence = _model.Generate(_prompt, new GenerationConfig { MaxNewTokens = 8 });
+                Assert.That(sequence[_prompt.Length..], Is.EqualTo(expected[..2]));
+            } finally {
+                _model.GenerationConfig = modelConfig;
+            }
         }
 
         [Test]

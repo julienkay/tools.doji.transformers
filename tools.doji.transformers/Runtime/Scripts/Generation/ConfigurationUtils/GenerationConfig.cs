@@ -2,6 +2,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Linq;
+using System.Reflection;
 
 namespace Doji.AI.Transformers {
 
@@ -80,20 +81,49 @@ namespace Doji.AI.Transformers {
             if (config["text_config"] is not JObject text) {
                 return generationConfig;
             }
-            var defaults = new GenerationConfig();
             var fromText = text.ToObject<GenerationConfig>();
-            foreach (var property in typeof(GenerationConfig).GetProperties()) {
-                var name = property.GetCustomAttributes(typeof(JsonPropertyAttribute), false).OfType<JsonPropertyAttribute>().FirstOrDefault()?.PropertyName;
-                if (name == null || !text.ContainsKey(name)) {
-                    continue;
-                }
-                if (JToken.DeepEquals(JToken.FromObject(property.GetValue(generationConfig) ?? JValue.CreateNull()),
-                        JToken.FromObject(property.GetValue(defaults) ?? JValue.CreateNull()))) {
+            foreach (var (property, name) in Properties) {
+                if (text.ContainsKey(name) && IsDefault(property, generationConfig)) {
                     property.SetValue(generationConfig, property.GetValue(fromText));
                 }
             }
             return generationConfig;
         }
+
+        /// <summary>
+        /// A copy of this config in which each field that still has its default value takes the value of
+        /// <paramref name="modelConfig"/>, as transformers' <c>generate</c> does with a <c>generation_config</c>
+        /// argument. For example, a config that sets only <see cref="MaxNewTokens"/> gets the end-of-sequence token
+        /// and the sampling settings of the model. A field set to its default value explicitly also takes the value
+        /// of the model, because the two cannot be told apart.
+        /// </summary>
+        public GenerationConfig WithDefaultsFrom(GenerationConfig modelConfig) {
+            var result = Clone();
+            if (modelConfig == null || ReferenceEquals(modelConfig, this)) {
+                return result;
+            }
+            foreach (var (property, _) in Properties) {
+                if (IsDefault(property, result) && !IsDefault(property, modelConfig)) {
+                    property.SetValue(result, Copy(property.GetValue(modelConfig)));
+                }
+            }
+            return result;
+        }
+
+        private static readonly GenerationConfig Defaults = new();
+
+        private static readonly (PropertyInfo property, string name)[] Properties = typeof(GenerationConfig).GetProperties()
+            .Select(p => (p, p.GetCustomAttribute<JsonPropertyAttribute>()?.PropertyName))
+            .Where(p => p.Item2 != null)
+            .ToArray();
+
+        private static bool IsDefault(PropertyInfo property, GenerationConfig config) {
+            return JToken.DeepEquals(ToToken(property.GetValue(config)), ToToken(property.GetValue(Defaults)));
+        }
+
+        private static JToken ToToken(object value) => value == null ? JValue.CreateNull() : JToken.FromObject(value);
+
+        private static object Copy(object value) => value is int[] ids ? ids.Clone() : value;
 
         public GenerationConfig Clone() {
             var clone = (GenerationConfig)MemberwiseClone();
