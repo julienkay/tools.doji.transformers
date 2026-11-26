@@ -31,13 +31,13 @@ So the cache exists once in GPU memory, not once in the cache and once more in t
 
 In the graph, `Attention.UpdateCache` of sentis-utils is `cache.update`: with a `DynamicCache` the past has the cached tokens only, and the layer appends; with a `StaticCache` it has all positions, and the layer writes in place. So one graph runs with both caches, as one model of transformers does. Only the graphs of `FromGguf` have the `cache_position` input. An ONNX export appends in its graph (`Concat`), so those models need a `DynamicCache` (`PreTrainedModel.SupportsStaticCache`).
 
-A float16 cache gets a cast before the first layer that reads it and after the layer that writes it ([HalfPrecision](../../tools.doji.sentis-utils/internal-docs/half-precision.md)). So a float16 static cache is still copied in each step, by the casts.
-
 A static cache makes a step faster when the context is long: a `DynamicCache` copies all keys and values of each layer in each step. Each step attends over all `max_cache_len` positions, so a static cache much longer than the text makes steps slower, and prefill chunks attend over all positions too.
 
 ### float16 cache
 
 A model with float16 weights on the GPU keeps its cache in float16 (`PreTrainedModel.CacheDataType`), as transformers and vLLM do for float16 models. `ModelFile.UseHalfPrecision` makes the `past_key_values.*` inputs and `present.*` outputs float16, with casts next to the layers that use them ([HalfPrecision](../../tools.doji.sentis-utils/internal-docs/half-precision.md)). The cache then takes half the memory. The `Cache` indexer returns `Tensor`: a `Tensor<short>` in a float16 cache.
+
+In the GGUF graphs, the cache goes only through `Attention.UpdateCache` and into `Attention.ScaledDotProductAttention`, which read and write float16, so `HalfPrecision` adds no casts there: a step does not convert the cache to float32 and back, and a `StaticCache` is written in place. The new keys and values go into the float16 cache before the attention reads them, so the keys and values of the same run are rounded to float16 too, as in a float16 model of transformers. The ONNX exports concatenate the cache in their graph, so they keep the casts.
 
 ## Chunked prefill
 

@@ -115,7 +115,11 @@ namespace Doji.AI.Transformers.Editor.Tests {
             using var cache = _model.CreateCache();
             float[] logits = _model.Forward(_prompt, cache);
             float[] expected = TestUtils.LoadFloats($"{_prefix}_gguf_{_outType}_last_logits");
-            TestUtils.AssertClose(expected, logits[..expected.Length], 1e-3f, "last logits");
+            // A float16 cache holds the keys and values rounded to float16, as a float16 model of transformers
+            // does, and the attention reads them from it. The reference is float32. The large weights of the tiny
+            // models spread the logits.
+            float tolerance = _model.CacheDataType == DataType.Short ? 3e-2f : 1e-3f;
+            TestUtils.AssertClose(expected, logits[..expected.Length], tolerance, "last logits");
         }
 
         [Test]
@@ -125,10 +129,8 @@ namespace Doji.AI.Transformers.Editor.Tests {
             float[] cached = _model.Forward(_prompt[5..], cache);
             using var fresh = _model.CreateCache();
             float[] full = _model.Forward(_prompt, fresh);
-            // A model with float16 weights has a float16 cache: the cached keys and values are rounded to float16,
-            // the keys and values of the same run are not. The large weights of the tiny models spread the logits.
-            float tolerance = _model.CacheDataType == DataType.Short ? 3e-2f : 1e-3f;
-            TestUtils.AssertClose(full, cached, tolerance, "logits");
+            // In a float16 cache, the keys and values of the same run are rounded to float16 as the cached ones are.
+            TestUtils.AssertClose(full, cached, 1e-3f, "logits");
         }
 
         /// <summary>
@@ -147,10 +149,7 @@ namespace Doji.AI.Transformers.Editor.Tests {
                 using var chunked = _model.CreateCache();
                 float[] logits = _model.Forward(ids, chunked);
                 Assert.That(chunked.GetSeqLength(), Is.EqualTo(ids.Length));
-                // In a float16 cache, the keys and values of the earlier chunks are rounded to float16, those of one
-                // run are not, as in Logits_WithCache_MatchWithoutCache with more chunks.
-                float tolerance = _model.CacheDataType == DataType.Short ? 5e-2f : 1e-3f;
-                TestUtils.AssertClose(expected, logits, tolerance, "logits");
+                TestUtils.AssertClose(expected, logits, 1e-3f, "logits");
             } finally {
                 _model.PrefillChunkSize = chunkSize;
             }
@@ -174,7 +173,7 @@ namespace Doji.AI.Transformers.Editor.Tests {
             try {
                 using var dynamic = _model.CreateCache();
                 using var cache = _model.CreateStaticCache(_prompt.Length + 8);
-                float tolerance = _model.CacheDataType == DataType.Short ? 3e-2f : 1e-4f;
+                float tolerance = 1e-4f;
                 TestUtils.AssertClose(_model.Forward(_prompt[..^1], dynamic), _model.Forward(_prompt[..^1], cache), tolerance, "prompt logits");
                 Assert.That(cache.GetSeqLength(), Is.EqualTo(_prompt.Length - 1));
                 TestUtils.AssertClose(_model.Forward(_prompt[^1..], dynamic), _model.Forward(_prompt[^1..], cache), tolerance, "step logits");
