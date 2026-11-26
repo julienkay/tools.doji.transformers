@@ -86,7 +86,10 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
         /// <summary>Counts the cleared chats, so a generation that ends after a clear leaves the new chat alone.</summary>
         private int _chat;
 
-        private DropdownField _modelField;
+        private Button _modelButton;
+        private Label _modelName, _modelFormat, _modelSize;
+        private VisualElement _modelMenu;
+        private ScrollView _modelList;
         private ScrollView _messageList;
         private VisualElement _empty, _suggestions, _composer;
         private Label _emptyHint, _status;
@@ -96,7 +99,12 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
 
         private void OnEnable() {
             var root = GetComponent<UIDocument>().rootVisualElement;
-            _modelField = root.Q<DropdownField>("model");
+            _modelButton = root.Q<Button>("model");
+            _modelName = root.Q<Label>("modelName");
+            _modelFormat = root.Q<Label>("modelFormat");
+            _modelSize = root.Q<Label>("modelSize");
+            _modelMenu = root.Q("modelMenu");
+            _modelList = root.Q<ScrollView>("modelList");
             _messageList = root.Q<ScrollView>("messages");
             _empty = root.Q("empty");
             _emptyHint = root.Q<Label>("emptyHint");
@@ -116,9 +124,19 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
             _messageList.verticalScroller.valueChanged += value =>
                 _stickToEnd = _messageList.verticalScroller.highValue - value < 40f;
 
-            _modelField.choices = Models.Select(m => m.SizeGB > 0 ? $"{DisplayName(m.Id)} ({m.SizeGB:0.0} GB)" : DisplayName(m.Id)).ToList();
-            _modelField.RegisterValueChangedCallback(e => Load(_modelField.index));
-            _modelField.Q(className: "unity-base-popup-field__arrow")?.Add(new ChatIcon(ChatIcon.Shape.ChevronDown));
+            _modelButton.clicked += () => ShowModelMenu(true);
+            // The overlay covers the app: a click outside the panel closes the menu.
+            _modelMenu.RegisterCallback<PointerDownEvent>(e => {
+                if (e.target == _modelMenu) {
+                    ShowModelMenu(false);
+                }
+            });
+            root.RegisterCallback<KeyDownEvent>(e => {
+                if (e.keyCode == KeyCode.Escape) {
+                    ShowModelMenu(false);
+                }
+            }, TrickleDown.TrickleDown);
+            BuildModelMenu();
 
             _input.textEdition.placeholder = "Message the model";
             _input.RegisterCallback<KeyDownEvent>(OnInputKey, TrickleDown.TrickleDown);
@@ -142,7 +160,67 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
         }
 
         private void Start() {
-            _modelField.index = 0;
+            SelectModel(0);
+        }
+
+        /// <summary>Loads the model at <paramref name="index"/> of <see cref="Models"/>, as a choice in the model list does.</summary>
+        public void SelectModel(int index) {
+            if (index == _selected) {
+                return;
+            }
+            var option = Models[index];
+            _modelName.text = DisplayName(option.Id);
+            SetFormatChip(_modelFormat, option.Id);
+            _modelSize.text = SizeText(option);
+            for (int i = 0; i < _modelList.childCount; i++) {
+                _modelList[i].EnableInClassList("model-menu__item--selected", i == index);
+            }
+            Load(index);
+        }
+
+        /// <summary>One row per model: a check mark for the loaded one, the name, the file format and the size.</summary>
+        private void BuildModelMenu() {
+            _modelList.Clear();
+            for (int i = 0; i < Models.Length; i++) {
+                int index = i;
+                var item = new Button(() => {
+                    ShowModelMenu(false);
+                    SelectModel(index);
+                });
+                item.AddToClassList("model-menu__item");
+                var check = new ChatIcon(ChatIcon.Shape.Check);
+                check.AddToClassList("model-menu__check");
+                item.Add(check);
+                var name = new Label(DisplayName(Models[i].Id));
+                name.AddToClassList("model-menu__name");
+                item.Add(name);
+                var format = new Label();
+                format.AddToClassList("format-chip");
+                SetFormatChip(format, Models[i].Id);
+                item.Add(format);
+                var size = new Label(SizeText(Models[i]));
+                size.AddToClassList("model-menu__size");
+                item.Add(size);
+                _modelList.Add(item);
+            }
+        }
+
+        private void ShowModelMenu(bool show) {
+            _modelMenu.EnableInClassList("hidden", !show);
+        }
+
+        private static string SizeText(ModelOption option) => option.SizeGB > 0 ? $"{option.SizeGB:0.0} GB" : "";
+
+        /// <summary>The file format: GGUF for a GGUF file, Sentis for a repository of .sentis files, otherwise ONNX.</summary>
+        private static string Format(string modelId) =>
+            IsGguf(modelId) ? "GGUF" : modelId.Contains("-sentis", StringComparison.OrdinalIgnoreCase) ? "Sentis" : "ONNX";
+
+        private static void SetFormatChip(Label chip, string modelId) {
+            string format = Format(modelId);
+            chip.text = format;
+            foreach (string f in new[] { "GGUF", "Sentis", "ONNX" }) {
+                chip.EnableInClassList("format-chip--" + f.ToLowerInvariant(), f == format);
+            }
         }
 
         private static bool IsGguf(string modelId) => modelId.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase);
@@ -427,7 +505,7 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
             _emptyHint.text = _loading
                 ? "Loading the model..."
                 : _model != null ? $"{DisplayName(Models[_selected].Id)} runs on this device." : "";
-            _modelField.SetEnabled(!_generating);
+            _modelButton.SetEnabled(!_generating);
             _input.SetEnabled(_model != null && !_loading);
             _sendIcon.IconShape = _generating ? ChatIcon.Shape.Stop : ChatIcon.Shape.Send;
             _send.EnableInClassList("send-button--stop", _generating);

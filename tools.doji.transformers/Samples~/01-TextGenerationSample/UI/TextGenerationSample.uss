@@ -94,12 +94,10 @@
 /* Model picker */
 
 .model-picker {
-    margin: 0;
-    min-width: 220px;
-}
-
-.model-picker > .unity-base-popup-field__input {
+    flex-direction: row;
+    align-items: center;
     height: 34px;
+    margin: 0;
     padding: 0 10px 0 12px;
     border-width: 1px;
     border-color: var(--border);
@@ -109,58 +107,174 @@
     transition-duration: 0.15s;
 }
 
-.model-picker > .unity-base-popup-field__input:hover {
+.model-picker:hover,
+.model-picker:hover:enabled,
+.model-picker:hover:active:enabled {
     background-color: var(--surface-raised);
 }
 
-.model-picker .unity-base-popup-field__text {
-    color: var(--text);
-    -unity-font-style: bold;
-    font-size: 13px;
+.model-picker:focus {
+    background-color: var(--surface);
+    border-color: var(--border);
 }
 
-.model-picker .unity-base-popup-field__arrow {
+.model-picker:disabled {
+    opacity: 0.4;
+}
+
+.model-picker__name {
+    font-size: 13px;
+    -unity-font-style: bold;
+    padding: 0;
+    margin: 0;
+}
+
+.model-picker__size {
+    font-size: 12px;
+    color: var(--text-muted);
+    padding: 0;
+    margin: 0 0 0 8px;
+}
+
+.model-picker__arrow {
     width: 16px;
     height: 16px;
-    background-image: none;
-}
-
-.model-picker .chat-icon {
-    flex-grow: 1;
+    margin-left: 8px;
     color: var(--text-muted);
 }
 
-/* The menu of the model picker. It opens at the root of the panel, so these rules come in through the theme. */
+/* Format chips: GGUF, Sentis and ONNX */
 
-.unity-base-dropdown__container-outer {
-    background-color: var(--surface-raised);
-    border-width: 1px;
-    border-color: var(--border);
-    border-radius: 10px;
-}
-
-.unity-base-dropdown__container-inner {
-    background-color: rgba(0, 0, 0, 0);
-    border-width: 0;
-    padding: 4px;
-}
-
-.unity-base-dropdown__item {
-    height: 32px;
-    border-radius: 6px;
-}
-
-.unity-base-dropdown__item:hover {
+.format-chip {
+    font-size: 10px;
+    -unity-font-style: bold;
+    padding: 2px 6px;
+    margin: 0 0 0 8px;
+    border-radius: 5px;
+    color: var(--text-muted);
     background-color: var(--surface-hover);
 }
 
-.unity-base-dropdown__label {
-    color: var(--text);
-    font-size: 13px;
+.format-chip--gguf {
+    color: #E8B04B;
+    background-color: rgba(232, 176, 75, 0.16);
 }
 
-.unity-base-dropdown__checkmark {
-    -unity-background-image-tint-color: var(--accent);
+.format-chip--sentis {
+    color: var(--accent);
+    background-color: var(--accent-soft);
+}
+
+.format-chip--onnx {
+    color: #4FC1A6;
+    background-color: rgba(79, 193, 166, 0.16);
+}
+
+/* The menu of the model picker: an overlay over the app. A click outside the panel closes it. */
+
+.model-menu {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+}
+
+.model-menu.hidden {
+    display: none;
+}
+
+.model-menu__panel {
+    position: absolute;
+    top: 54px;
+    right: 20px;
+    width: 400px;
+    max-height: 70%;
+    padding: 4px;
+    border-width: 1px;
+    border-color: var(--border);
+    border-radius: 10px;
+    background-color: var(--surface-raised);
+}
+
+.model-menu__list .unity-scroller--vertical {
+    width: 8px;
+    border-width: 0;
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.model-menu__list .unity-scroller__low-button,
+.model-menu__list .unity-scroller__high-button {
+    display: none;
+}
+
+.model-menu__list .unity-base-slider__tracker,
+.model-menu__list .unity-base-slider__dragger-border {
+    background-color: rgba(0, 0, 0, 0);
+    border-width: 0;
+}
+
+.model-menu__list .unity-base-slider__dragger {
+    border-width: 0;
+    border-radius: 3px;
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.model-menu__item {
+    flex-direction: row;
+    align-items: center;
+    height: 34px;
+    margin: 0;
+    padding: 0 10px;
+    border-width: 0;
+    border-radius: 6px;
+    background-color: rgba(0, 0, 0, 0);
+    color: var(--text);
+}
+
+.model-menu__item:hover,
+.model-menu__item:hover:enabled,
+.model-menu__item:hover:active:enabled {
+    background-color: var(--surface-hover);
+}
+
+.model-menu__item:focus {
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.model-menu__check {
+    width: 14px;
+    height: 14px;
+    margin-right: 8px;
+    color: var(--accent);
+    opacity: 0;
+}
+
+.model-menu__item--selected .model-menu__check {
+    opacity: 1;
+}
+
+.model-menu__name {
+    flex-grow: 1;
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 13px;
+    padding: 0;
+    margin: 0;
+}
+
+.model-menu__item--selected .model-menu__name {
+    -unity-font-style: bold;
+}
+
+.model-menu__size {
+    width: 52px;
+    font-size: 12px;
+    color: var(--text-muted);
+    -unity-text-align: middle-right;
+    padding: 0;
+    margin: 0;
 }
 
 /* Buttons */
@@ -179,8 +293,15 @@
     transition-duration: 0.15s;
 }
 
-.ghost-button:hover {
+.ghost-button:hover,
+.ghost-button:hover:enabled,
+.ghost-button:hover:active:enabled {
     background-color: var(--surface-raised);
+}
+
+.ghost-button:focus {
+    background-color: rgba(0, 0, 0, 0);
+    border-color: var(--border);
 }
 
 .ghost-button:disabled {
@@ -269,10 +390,17 @@
     transition-duration: 0.15s;
 }
 
-.suggestion:hover {
+.suggestion:hover,
+.suggestion:hover:enabled,
+.suggestion:hover:active:enabled {
     background-color: var(--surface-raised);
     border-color: var(--text-faint);
     color: var(--text);
+}
+
+.suggestion:focus {
+    background-color: var(--surface);
+    border-color: var(--border);
 }
 
 .suggestion:disabled {
@@ -473,7 +601,9 @@
     transition-duration: 0.15s;
 }
 
-.send-button:hover {
+.send-button:hover,
+.send-button:hover:enabled,
+.send-button:hover:active:enabled {
     background-color: var(--accent-hover);
 }
 
@@ -488,7 +618,9 @@
     color: var(--bg);
 }
 
-.send-button--stop:hover {
+.send-button--stop:hover,
+.send-button--stop:hover:enabled,
+.send-button--stop:hover:active:enabled {
     background-color: #FFFFFF;
 }
 

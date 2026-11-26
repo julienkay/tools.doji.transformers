@@ -12,7 +12,12 @@
                 </ui:VisualElement>
             </ui:VisualElement>
             <ui:VisualElement class="header__actions">
-                <ui:DropdownField name="model" class="model-picker" />
+                <ui:Button name="model" class="model-picker">
+                    <ui:Label name="modelName" class="model-picker__name" />
+                    <ui:Label name="modelFormat" class="format-chip" />
+                    <ui:Label name="modelSize" class="model-picker__size" />
+                    <chat:ChatIcon icon-shape="ChevronDown" class="model-picker__arrow" />
+                </ui:Button>
                 <ui:Button name="clear" class="ghost-button">
                     <chat:ChatIcon icon-shape="NewChat" class="ghost-button__icon" />
                     <ui:Label text="New chat" class="ghost-button__label" />
@@ -38,6 +43,11 @@
                 </ui:Button>
             </ui:VisualElement>
             <ui:Label name="status" class="status" />
+        </ui:VisualElement>
+        <ui:VisualElement name="modelMenu" class="model-menu hidden">
+            <ui:VisualElement class="model-menu__panel">
+                <ui:ScrollView name="modelList" class="model-menu__list" mode="Vertical" horizontal-scroller-visibility="Hidden" />
+            </ui:VisualElement>
         </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

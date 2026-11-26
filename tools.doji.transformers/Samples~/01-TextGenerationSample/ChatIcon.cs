@@ -10,7 +10,7 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
     [UxmlElement]
     public partial class ChatIcon : VisualElement {
 
-        public enum Shape { Send, Stop, NewChat, Sparkle, ChevronDown }
+        public enum Shape { Send, Stop, NewChat, Sparkle, ChevronDown, Check }
 
         private Shape _shape;
 
@@ -95,6 +95,13 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
                     p.MoveTo(P(7, 10));
                     p.LineTo(P(12, 15));
                     p.LineTo(P(17, 10));
+                    p.Stroke();
+                    break;
+                case Shape.Check:
+                    p.BeginPath();
+                    p.MoveTo(P(5, 12.5f));
+                    p.LineTo(P(10, 17.5f));
+                    p.LineTo(P(19, 7));
                     p.Stroke();
                     break;
             }
