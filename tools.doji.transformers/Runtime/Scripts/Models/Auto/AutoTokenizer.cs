@@ -79,6 +79,10 @@ namespace Doji.AI.Transformers {
             var config = files.Has(Path(PreTrainedTokenizerBase.TOKENIZER_CONFIG_FILE))
                 ? TokenizerConfig.Deserialize(await files.ReadTextAsync(Path(PreTrainedTokenizerBase.TOKENIZER_CONFIG_FILE)))
                 : new TokenizerConfig();
+            if (files.Has(Path(PreTrainedTokenizerBase.CHAT_TEMPLATE_FILE))) {
+                // As transformers: the template file takes the place of the template in tokenizer_config.json.
+                config.ChatTemplate = await files.ReadTextAsync(Path(PreTrainedTokenizerBase.CHAT_TEMPLATE_FILE));
+            }
             if (modelType == null && files.Has(Path("config.json"))) {
                 modelType = (string)JObject.Parse(await files.ReadTextAsync(Path("config.json")))["model_type"];
             }

@@ -68,7 +68,7 @@ namespace Doji.AI.Transformers.Editor.Tests {
 
         [Test]
         public void ChatPrompt_TokenizesLikeTransformers() {
-            string chat = _tokenizer.ApplyChatTemplate(new[] { ChatMessage.User("What is the capital of France?") });
+            string chat = _tokenizer.ApplyChatTemplate(new[] { ChatMessage.User("What is the capital of France?") }, addGenerationPrompt: true);
             Assert.That(_tokenizer.Encode(chat).InputIds, Is.EqualTo(_prompt));
         }
 

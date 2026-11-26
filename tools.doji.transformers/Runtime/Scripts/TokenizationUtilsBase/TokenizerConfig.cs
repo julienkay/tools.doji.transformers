@@ -68,7 +68,32 @@ namespace Doji.AI.Transformers {
         public List<AddedToken> ExtraSpecialTokens { get; set; } = new();
 
         [JsonProperty("extra_special_tokens")]
-        private JToken ExtraSpecialTokensJson { set => ExtraSpecialTokens.AddRange(ReadTokenList(value)); }
+        private JToken ExtraSpecialTokensJson {
+            set {
+                ExtraSpecialTokens.AddRange(ReadTokenList(value));
+                ReadNamedTokens(value);
+            }
+        }
+
+        /// <summary>
+        /// Named special tokens of a model beyond the standard ones, for example <c>image_token</c>: the object form of
+        /// <c>extra_special_tokens</c>, or <c>model_specific_special_tokens</c>. Chat templates can read them by name.
+        /// </summary>
+        [JsonIgnore]
+        public Dictionary<string, AddedToken> ModelSpecificSpecialTokens { get; } = new();
+
+        [JsonProperty("model_specific_special_tokens")]
+        private JToken ModelSpecificSpecialTokensJson { set => ReadNamedTokens(value); }
+
+        private void ReadNamedTokens(JToken json) {
+            if (json is JObject named) {
+                foreach (JProperty property in named.Properties()) {
+                    if (ReadToken(property.Value) is AddedToken token) {
+                        ModelSpecificSpecialTokens[property.Name] = token;
+                    }
+                }
+            }
+        }
 
         [JsonProperty("additional_special_tokens")]
         private JToken AdditionalSpecialTokensJson { set => ExtraSpecialTokens.AddRange(ReadTokenList(value)); }

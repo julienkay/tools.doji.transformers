@@ -25,6 +25,9 @@ namespace Doji.AI.Transformers {
             SpecialTokensMap["pad_token"] = Config.PadToken ?? Default(pad);
             SpecialTokensMap["cls_token"] = Config.ClsToken;
             SpecialTokensMap["mask_token"] = Config.MaskToken;
+            foreach (var pair in Config.ModelSpecificSpecialTokens) {
+                SpecialTokensMap[pair.Key] = pair.Value;
+            }
             ExtraSpecialTokens.Clear();
             ExtraSpecialTokens.AddRange(Config.ExtraSpecialTokens);
         }

@@ -141,7 +141,7 @@ namespace Doji.AI.Transformers.Editor.Tests {
         public void ApplyChatTemplate_MatchesTransformers(string name, int index) {
             JToken chat = References[name]["chats"][index];
             var messages = chat["messages"].Select(m => new ChatMessage((string)m["role"], (string)m["content"]));
-            string text = Tokenizer(name).ApplyChatTemplate(messages, (bool)chat["add_generation_prompt"]);
+            string text = Tokenizer(name).ApplyChatTemplate(messages, addGenerationPrompt: (bool)chat["add_generation_prompt"]);
             Assert.That(text, Is.EqualTo((string)chat["text"]));
         }
     }

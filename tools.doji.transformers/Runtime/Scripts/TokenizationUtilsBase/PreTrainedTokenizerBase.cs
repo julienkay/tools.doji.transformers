@@ -34,6 +34,7 @@ namespace Doji.AI.Transformers {
     public abstract partial class PreTrainedTokenizerBase {
 
         public const string TOKENIZER_CONFIG_FILE = "tokenizer_config.json";
+        public const string CHAT_TEMPLATE_FILE = "chat_template.jinja";
 
         protected TokenizerConfig Config { get; }
 

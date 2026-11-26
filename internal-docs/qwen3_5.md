@@ -40,7 +40,7 @@ The checkpoint of Qwen3.5 is `Qwen3_5ForConditionalGeneration`, whose `config.js
 
 ## Chat template
 
-The package does not run Jinja: `ApplyChatTemplate` recognizes known forms of templates. The template of Qwen3.5 is ChatML, and its generation prompt opens a thinking block. The block is empty (`<think>\n\n</think>\n\n`) unless `enable_thinking` is true, and then it is `<think>\n`. `ApplyChatTemplate(..., enableThinking)` adds this block when the template has the test `enable_thinking is defined and enable_thinking is true`. The template also trims the content of each message and reformats earlier assistant messages that have a thinking block. `ApplyChatTemplate` does not do these.
+`ApplyChatTemplate` renders the template with the Jinja interpreter of the package ([jinja.md](jinja.md)), so the output is the one of transformers. The template of Qwen3.5 is ChatML. It trims the content of each message, keeps the thinking block of an assistant message only after the last user query, formats tools and tool calls as XML, and reads `reasoning_content`. The generation prompt opens a thinking block: empty (`<think>\n\n</think>\n\n`) by default, and `<think>\n` when `enable_thinking` is true. Pass `enable_thinking` in `kwargs`. `ChatTemplateQwen3_5Test` compares chats with transformers.
 
 ## Tokenizer
 

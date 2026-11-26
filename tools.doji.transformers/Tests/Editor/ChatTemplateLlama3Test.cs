@@ -8,7 +8,8 @@ using NUnit.Framework;
 namespace Doji.AI.Transformers.Editor.Tests {
 
     /// <summary>
-    /// The Llama 3 form of <see cref="PreTrainedTokenizerBase.ApplyChatTemplate"/> against the chats that transformers
+    /// <see cref="PreTrainedTokenizerBase.ApplyChatTemplate(IEnumerable{ChatMessage}, IEnumerable{object}, IEnumerable{object}, string, bool, bool, IDictionary{string, object})"/>
+    /// with the Llama 3 template against the chats that transformers
     /// renders with the template of Llama 3.2 (tools: Resources/llama3_chat_template.json). "strftime": the template
     /// as it is, which puts today's date into the system message. "default": the template without
     /// <c>strftime_now</c>, as the templates of Llama 3.1 and 3.3, which use their default date.
@@ -40,7 +41,7 @@ namespace Doji.AI.Transformers.Editor.Tests {
                 @"{""model"": {""type"": ""BPE"", ""vocab"": {""a"": 0}, ""merges"": []}}",
                 TokenizerConfig.Deserialize(config.ToString()));
             var messages = chat["messages"].Select(m => new ChatMessage((string)m["role"], (string)m["content"]));
-            string text = tokenizer.ApplyChatTemplate(messages, (bool)chat["add_generation_prompt"]);
+            string text = tokenizer.ApplyChatTemplate(messages, addGenerationPrompt: (bool)chat["add_generation_prompt"]);
             string expected = ((string)chat["text"]).Replace("{DATE}", DateTime.Now.ToString("dd MMM yyyy", CultureInfo.InvariantCulture));
             Assert.That(text, Is.EqualTo(expected));
         }

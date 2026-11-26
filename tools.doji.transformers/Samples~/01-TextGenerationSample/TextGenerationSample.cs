@@ -352,7 +352,7 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
             int chat = _chat;
             string replyText = "";
             try {
-                string prompt = _tokenizer.ApplyChatTemplate(_messages);
+                string prompt = _tokenizer.ApplyChatTemplate(_messages, addGenerationPrompt: true);
                 int[] promptIds = _tokenizer.Encode(prompt, addSpecialTokens: false).InputIds.ToArray();
                 var streamer = new TextStreamer(_tokenizer, piece => {
                     replyText += piece;

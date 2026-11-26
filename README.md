@@ -40,7 +40,7 @@ using Doji.AI.Transformers;
 var tokenizer = await AutoTokenizer.FromPretrainedAsync("julienkay/SmolLM2-135M-Instruct-sentis-float16");
 var model = await AutoModelForCausalLM.FromPretrainedAsync("julienkay/SmolLM2-135M-Instruct-sentis-float16");
 
-string prompt = tokenizer.ApplyChatTemplate(new[] { ChatMessage.User("What is the capital of France?") });
+string prompt = tokenizer.ApplyChatTemplate(new[] { ChatMessage.User("What is the capital of France?") }, addGenerationPrompt: true);
 int[] inputIds = tokenizer.Encode(prompt, addSpecialTokens: false).InputIds.ToArray();
 var streamer = new TextStreamer(tokenizer, text => Debug.Log(text), skipPrompt: true);
 int[] outputIds = await model.GenerateAsync(inputIds, new GenerationConfig { MaxNewTokens = 64 }, streamer);
