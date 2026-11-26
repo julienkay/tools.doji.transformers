@@ -15,13 +15,13 @@
     },
     "com.unity.burst": {
       "version": "2.0.0",
-      "depth": 2,
+      "depth": 1,
       "source": "builtin",
       "dependencies": {}
     },
     "com.unity.collections": {
       "version": "6.6.0",
-      "depth": 2,
+      "depth": 1,
       "source": "builtin",
       "dependencies": {
         "com.unity.burst": "1.8.25",
@@ -156,7 +156,7 @@
     },
     "com.unity.test-framework.performance": {
       "version": "6.6.0",
-      "depth": 3,
+      "depth": 2,
       "source": "builtin",
       "dependencies": {
         "com.unity.test-framework": "1.1.33",
@@ -180,7 +180,17 @@
       "depth": 0,
       "source": "local",
       "dependencies": {
+        "com.unity.modules.unitywebrequest": "1.0.0",
         "com.unity.nuget.newtonsoft-json": "3.2.2"
+      }
+    },
+    "tools.doji.formats.gguf": {
+      "version": "file:../../../../tools.doji.formats.gguf/tools.doji.formats.gguf",
+      "depth": 0,
+      "source": "local",
+      "dependencies": {
+        "com.unity.burst": "1.8.17",
+        "com.unity.collections": "2.4.3"
       }
     },
     "tools.doji.formats.onnx": {
@@ -234,8 +244,9 @@
       "dependencies": {
         "com.unity.ai.inference": "2.6.1",
         "com.unity.nuget.newtonsoft-json": "3.2.2",
-        "tools.doji.model-hub": "1.0.0",
         "tools.doji.downloads": "1.0.0",
+        "tools.doji.formats.gguf": "0.1.0",
+        "tools.doji.model-hub": "1.0.0",
         "tools.doji.sentis-utils": "0.1.1",
         "tools.doji.tokenizers": "1.0.0"
       }
