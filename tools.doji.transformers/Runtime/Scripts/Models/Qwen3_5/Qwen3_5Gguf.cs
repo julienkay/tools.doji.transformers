@@ -180,7 +180,10 @@ namespace Doji.AI.Transformers {
                 hiddenStates = residual + x;
             }
             hiddenStates = F.RMSNorm(hiddenStates, w.Weight("output_norm.weight"), eps);
-            // Tied embeddings: a file without output.weight uses the embedding table as the head.
+            // Only the last position, as transformers' generate asks for it (logits_to_keep=1): the head of a large
+            // vocabulary is most of the work of a prompt otherwise. Tied embeddings: a file without output.weight uses
+            // the embedding table as the head.
+            hiddenStates = hiddenStates[.., ^1.., ..];
             graph.AddOutput(w.MatMul(hiddenStates, w.Has("output.weight") ? "output.weight" : "token_embd.weight"), "logits");
             foreach (var (tensor, name) in outputs) {
                 graph.AddOutput(tensor, name);

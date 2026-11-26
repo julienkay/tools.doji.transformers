@@ -127,10 +127,20 @@ Loading Qwen3.5-0.8B with `BackendType.GPUCompute` in a headless Editor (PlayMod
 | [Qwen3.5-0.8B-Q8_0.gguf](https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF) (`FromGguf`, Q8_0 on the GPU) | 1.6–1.7 s | +0.6 GB | 0.8 GB | 0.8 s | 32 of 32 |
 | [Qwen3.5-0.8B-Q4_K_M.gguf](https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF) (`FromGguf`, Q4_K, Q5_K, Q6_K and Q8_0 on the GPU) | 1.5–1.9 s | +0.5 GB | 0.5 GB | 0.7–0.8 s | first 25 of 32 |
 
+Other GGUF files (Q8_0, `FromGguf`, `BackendType.GPUCompute`, D3D12), measured in a headless Editor (PlayMode test), 2 to 4 runs each. Decode is greedy after a short chat prompt. Prefill is the time to the first token of a longer prompt. The logits of the last prompt token are within 1e-4 of transformers with the same dequantized weights:
+
+| File | Load | Decode | Prefill, about 200 tokens | Prefill, about 1070 tokens |
+|---|---|---|---|---|
+| [qwen2.5-0.5b-instruct-q8_0.gguf](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) | 2.8–3.0 s | 31–45 tokens/s | 1140–1180 tokens/s | 930–1000 tokens/s |
+| [Llama-3.2-1B-Instruct-Q8_0.gguf](https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF) | 3.6–3.8 s | 47–49 tokens/s | 560 tokens/s | 600 tokens/s |
+| [Phi-3.5-mini-instruct-Q8_0.gguf](https://huggingface.co/bartowski/Phi-3.5-mini-instruct-GGUF) | 4.6–9.1 s | 18–22 tokens/s | not measured | not measured: RAM grows past the RAM limit of the run at 2048 tokens |
+
+- Before the tiled prefill kernels of BlockQuant, prefill of about 200 tokens ran at 565 tokens/s (Qwen2.5) and 262 tokens/s (Llama 3.2), and prompts of about 1000 tokens reset the GPU (D3D12 device removed).
+
 - Peak VRAM is the GPU memory that the model adds, from `nvidia-smi`. In the long-prompt table, VRAM is the memory of the whole GPU while the model holds its cache.
 - Peak RAM is the resident memory (working set) that the Editor process adds while it loads and runs the model.
 - D3D12 is the default graphics API of Unity 6 on Windows. On D3D12, GPU memory that a model frees during a long prompt can't be reused in the same frame, so long prompts need more VRAM. To use D3D11, turn off *Auto Graphics API for Windows* in the Player settings and put Direct3D11 first, or start the Editor with `-force-d3d11`.
-- Measured on 2026-11-24 (the release Player tables of SmolLM2 and the Qwen3.5 load table on 2026-11-25, its BF16 rows on 2026-11-26) with `BackendType.GPUCompute`, Unity 6000.6.4f1, an NVIDIA GeForce RTX 3060 (12 GB) and an Intel Core i7-4790K. The D3D11 numbers come from one run per model.
+- Measured on 2026-11-24 (the release Player tables of SmolLM2 and the Qwen3.5 load table on 2026-11-25, its BF16 rows and the table of other GGUF files on 2026-11-26) with `BackendType.GPUCompute`, Unity 6000.6.4f1, an NVIDIA GeForce RTX 3060 (12 GB) and an Intel Core i7-4790K. The D3D11 numbers come from one run per model.
 
 ## Roadmap:
 
