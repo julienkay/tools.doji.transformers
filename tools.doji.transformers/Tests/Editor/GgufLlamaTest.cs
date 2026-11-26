@@ -9,7 +9,8 @@ namespace Doji.AI.Transformers.Editor.Tests {
     /// <summary>
     /// Loads the tiny Llama, Phi-3, Qwen2 and Qwen3 models from GGUF files of llama.cpp (architectures <c>llama</c>,
     /// <c>phi3</c>, <c>qwen2</c> and <c>qwen3</c>) and compares them with transformers. The Phi-3 model with LongRoPE
-    /// covers the switch from the short to the long factors in greedy generation. convert_hf_to_gguf.py of llama.cpp makes the
+    /// covers the switch from the short to the long factors in greedy generation. The tiny Llama with linear rope
+    /// scaling and the tiny Qwen2 with YaRN cover <c>rope.scaling.type</c>. convert_hf_to_gguf.py of llama.cpp makes the
     /// files from the torch folder of each tiny model (--outtype f32, bf16 or q8_0), and
     /// tools/causal_lm/make_models.py gguf-references --f32 writes the reference data: transformers with the weights
     /// rounded as the file and Unity do.
@@ -34,6 +35,12 @@ namespace Doji.AI.Transformers.Editor.Tests {
     [TestFixture(TinyModels.Phi3LongRopeGguf, "tiny_phi3_longrope", "q8_0", BackendType.GPUCompute)]
     [TestFixture(TinyModels.Phi3LongRopeGguf, "tiny_phi3_longrope", "q8_0", BackendType.CPU)]
     [TestFixture(TinyModels.Phi3LongRopeGguf, "tiny_phi3_longrope", "bf16", BackendType.GPUCompute)]
+    [TestFixture(TinyModels.LlamaLinearRopeGguf, "tiny_llama_linear", "f32", BackendType.GPUCompute)]
+    [TestFixture(TinyModels.LlamaLinearRopeGguf, "tiny_llama_linear", "q8_0", BackendType.CPU)]
+    [TestFixture(TinyModels.LlamaLinearRopeGguf, "tiny_llama_linear", "bf16", BackendType.GPUCompute)]
+    [TestFixture(TinyModels.Qwen2YarnGguf, "tiny_qwen2_yarn", "f32", BackendType.GPUCompute)]
+    [TestFixture(TinyModels.Qwen2YarnGguf, "tiny_qwen2_yarn", "q8_0", BackendType.CPU)]
+    [TestFixture(TinyModels.Qwen2YarnGguf, "tiny_qwen2_yarn", "bf16", BackendType.GPUCompute)]
     public class GgufLlamaTest {
 
         private readonly string _repository, _prefix, _outType;
@@ -94,6 +101,15 @@ namespace Doji.AI.Transformers.Editor.Tests {
                     Assert.That(_model, Is.TypeOf<Phi3ForCausalLM>());
                     Assert.That(config.MaxPositionEmbeddings, Is.EqualTo(48));
                     Assert.That(config.OriginalMaxPositionEmbeddings, Is.EqualTo(12));
+                    break;
+                case "tiny_llama_linear":
+                    Assert.That(_model, Is.TypeOf<LlamaForCausalLM>());
+                    Assert.That(config.HeadDim, Is.EqualTo(8));
+                    break;
+                case "tiny_qwen2_yarn":
+                    Assert.That(_model, Is.TypeOf<Qwen2ForCausalLM>());
+                    Assert.That(config.MaxPositionEmbeddings, Is.EqualTo(256));
+                    Assert.That(config.OriginalMaxPositionEmbeddings, Is.EqualTo(64));
                     break;
                 case "tiny_qwen2":
                     Assert.That(_model, Is.TypeOf<Qwen2ForCausalLM>());

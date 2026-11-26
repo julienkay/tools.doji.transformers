@@ -19,7 +19,7 @@ Qwen3.5 mixes full attention with linear attention layers, whose inputs and outp
 
 Usage:
   python make_models.py export <model id or folder> <out folder> [--dtype float16]
-  python make_models.py tiny <out folder> [--arch llama|phi3|qwen3_5|qwen3|qwen2|phi3_longrope] [--no-onnx]
+  python make_models.py tiny <out folder> [--arch llama|phi3|qwen3_5|qwen3|qwen2|phi3_longrope|llama_linear|qwen2_yarn] [--no-onnx]
   python make_models.py references <tiny onnx folder> [--arch llama|phi3|qwen3_5|qwen3]
   python make_models.py gguf-references <tiny torch folder> <folder of model-{f32,bf16,q8_0}.gguf> [--arch qwen3_5] [--f32]
   python make_models.py upload <folder> <repo id>
@@ -53,11 +53,30 @@ TINY = {
     "qwen2": dict(prefix="tiny_qwen2", tokenizer=("Qwen/Qwen2.5-0.5B-Instruct", "7ae557604adf67be50417f59c2c2f167def9a775")),
     # Only for the GGUF tests of LongRoPE: Phi-3 with the short and long factors of the long-context models.
     "phi3_longrope": dict(prefix="tiny_phi3_longrope", tokenizer=("microsoft/Phi-3-mini-4k-instruct", "f39ac1d28e925b323eae81227eaba4464caced4e")),
+    # Only for the GGUF tests of rope scaling: the tiny Llama with linear scaling, the tiny Qwen2 with YaRN.
+    "llama_linear": dict(prefix="tiny_llama_linear", tokenizer=("HuggingFaceTB/SmolLM2-135M-Instruct", "12fd25f77366fa6b3b4b768ec3050bf629380bac")),
+    "qwen2_yarn": dict(prefix="tiny_qwen2_yarn", tokenizer=("Qwen/Qwen2.5-0.5B-Instruct", "7ae557604adf67be50417f59c2c2f167def9a775")),
 }
 
 
 def tiny_config(arch):
     # Large weights spread the logits, so greedy decoding has clear winners and does not flip on rounding.
+    if arch == "llama_linear":
+        from transformers import LlamaConfig
+        return LlamaConfig(
+            vocab_size=49152, hidden_size=32, intermediate_size=64, num_hidden_layers=2, num_attention_heads=4,
+            num_key_value_heads=2, max_position_embeddings=8192, rms_norm_eps=1e-5,
+            tie_word_embeddings=True, bos_token_id=1, eos_token_id=2, pad_token_id=2, initializer_range=0.5,
+            rope_parameters={"rope_type": "linear", "rope_theta": 100000.0, "factor": 4.0})
+    if arch == "qwen2_yarn":
+        # Head size 8, theta 10000 and an original context of 64 positions: the ramp of YaRN goes from frequency 0
+        # (kept) over frequency 1 (half interpolated) to frequency 2 and up (interpolated). Attention factor 0.1 ln 4 + 1.
+        from transformers import Qwen2Config
+        return Qwen2Config(
+            vocab_size=151936, hidden_size=32, intermediate_size=64, num_hidden_layers=2, num_attention_heads=4,
+            num_key_value_heads=2, max_position_embeddings=256, rms_norm_eps=1e-6,
+            tie_word_embeddings=True, bos_token_id=None, eos_token_id=151645, pad_token_id=151643, initializer_range=0.5,
+            rope_parameters={"rope_type": "yarn", "rope_theta": 10000.0, "factor": 4.0, "original_max_position_embeddings": 64})
     if arch == "llama":
         from transformers import LlamaConfig
         return LlamaConfig(

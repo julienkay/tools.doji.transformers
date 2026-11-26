@@ -61,6 +61,18 @@ namespace Doji.AI.Transformers.Editor.Tests {
         public const string Phi3LongRopeGguf = "julienkay/tiny-random-Phi3ForCausalLM-LongRoPE-GGUF";
 
         /// <summary>
+        /// A 2-layer random-weight LlamaForCausalLM with linear rope scaling (factor 4) and the tokenizer of
+        /// HuggingFaceTB/SmolLM2-135M-Instruct, as GGUF files of llama.cpp (make_models.py tiny --arch llama_linear).
+        /// </summary>
+        public const string LlamaLinearRopeGguf = "julienkay/tiny-random-LlamaForCausalLM-LinearRoPE-GGUF";
+
+        /// <summary>
+        /// A 2-layer random-weight Qwen2ForCausalLM with YaRN (factor 4, original context 64, context 256) and the
+        /// tokenizer of Qwen/Qwen2.5-0.5B-Instruct, as GGUF files of llama.cpp (make_models.py tiny --arch qwen2_yarn).
+        /// </summary>
+        public const string Qwen2YarnGguf = "julienkay/tiny-random-Qwen2ForCausalLM-YaRN-GGUF";
+
+        /// <summary>
         /// The vocabulary-only GGUF file of the tokenizer of Llama 3 (pre-tokenizer llama-bpe) from llama.cpp, with its
         /// test texts and encodings.
         /// </summary>

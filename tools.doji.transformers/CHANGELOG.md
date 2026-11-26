@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - `Qwen2ForCausalLM`, for Qwen2 and Qwen2.5. `AutoModelForCausalLM` loads it for a `Qwen2ForCausalLM` checkpoint, and `FromGguf` for a GGUF file of the architecture `qwen2`.
 - `FromGguf` loads the long-context Phi-3 models with LongRoPE (`rope_factors_short` and `rope_factors_long`). As in transformers, the rotary embedding uses the long factors when the sequence is longer than the original context. A prompt that is longer than the original context uses the long factors in all its chunks, as one run of transformers on the whole prompt does. Generation computes the cache again when the sequence first goes past the original context, as transformers' `Phi3ForCausalLM` does. `PretrainedConfig.OriginalMaxPositionEmbeddings` gives the original context.
 - `AutoTokenizer.FromGguf` supports the pre-tokenizer `llama-bpe` of Llama 3, 3.1, 3.2 and 3.3.
+- `FromGguf` supports the rope scaling types `linear` and `yarn` of `rope.scaling.type`, as transformers' `rope_type` computes them, for example for the GGUF files of Qwen2.5 and Qwen3 with YaRN for a long context. Before, these files threw `NotSupportedException`.
 - `ApplyChatTemplate` supports the chat template of Llama 3, 3.1, 3.2 and 3.3. For 3.1 and later, the system message starts with the knowledge cutoff and the date, as transformers renders it: today's date when the template calls `strftime_now`, the default date of the template otherwise. Tool calls are not supported.
 - Models from `FromGguf` run the head on the last position only, as transformers' `generate` does (`logits_to_keep=1`), so a prompt does not compute the logits of all its tokens.
 - Models from `FromGguf` compute attention with `Attention.ScaledDotProductAttention` of sentis-utils, which reads the KV cache as it is. A decode step no longer transposes all cached keys and no longer runs MatMul and Softmax over all keys for one query, so decode at a long context is faster.
@@ -61,8 +62,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ### Fixed
 
 - On the GPU backend, the main thread stopped at the start of each step of `GenerateAsync` until the GPU had done the work of the step before, because the model read the sequence length back from the GPU. Models loaded from a file and models created from a `Model` in memory now keep it on the CPU.
-
 - In the text generation sample, Up arrow in the message field after sending a multiline prompt crashed the Unity Editor. The sample now resets the caret when it clears the field.
+
 ### Removed
 
 - Loading models from `Resources` and `StreamingAssets`.

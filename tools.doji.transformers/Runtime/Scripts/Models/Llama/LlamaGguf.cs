@@ -91,7 +91,7 @@ namespace Doji.AI.Transformers {
                 throw new NotSupportedException($"{file.Path} has rope_factors_long but no rope_factors_short.");
             }
             string ropeScaling = file.GetValue($"{arch}.rope.scaling.type", "none");
-            if (ropeScaling is not ("none" or "")) {
+            if (ropeScaling is not ("none" or "" or "linear" or "yarn") && !(ropeScaling == "longrope" && longRope)) {
                 throw new NotSupportedException($"{file.Path} has the rope scaling '{ropeScaling}', which is not supported.");
             }
 
@@ -115,12 +115,11 @@ namespace Doji.AI.Transformers {
 
             // Rotary embedding of the first ropeDim values of each head. The llama3 rope scaling of Llama 3.1 and
             // later is in rope_freqs: each frequency is divided by its factor.
-            var invFreq = F.Constant(new Tensor<float>(new TensorShape(ropeDim / 2),
-                Enumerable.Range(0, ropeDim / 2).Select(i => 1f / MathF.Pow(theta, 2f * i / ropeDim)).ToArray()));
+            var (frequencies, ropeScale) = RopeFrequencies(file, ropeScaling, theta, ropeDim);
+            var invFreq = F.Constant(new Tensor<float>(new TensorShape(ropeDim / 2), frequencies));
             if (w.Has("rope_freqs.weight")) {
                 invFreq /= w.Weight("rope_freqs.weight", ropeDim / 2);
             }
-            float ropeScale = 1f;
             if (longRope) {
                 // LongRoPE of the long-context Phi-3 models, as transformers' dynamic longrope update: each frequency
                 // is divided by its long factor when the sequence is longer than the original context, and by its
@@ -233,6 +232,58 @@ namespace Doji.AI.Transformers {
                 graph.AddOutput(tensor, name);
             }
             return w.Compile();
+        }
+
+        /// <summary>
+        /// The inverse frequencies of the rotary embedding, and the factor of cos and sin, as the <c>rope_init_fn</c>
+        /// of transformers computes them for the rope scaling of the file (<c>rope.scaling.type</c>):
+        /// <list type="bullet">
+        /// <item><c>linear</c>: <c>_compute_linear_scaling_rope_parameters</c>, each frequency divided by
+        /// <c>rope.scaling.factor</c>.</item>
+        /// <item><c>yarn</c>: <c>_compute_yarn_parameters</c>. convert_hf_to_gguf.py writes <c>factor</c>,
+        /// <c>original_max_position_embeddings</c> and, if the config has them, <c>truncate</c>,
+        /// <c>attention_factor</c>, <c>beta_fast</c> and <c>beta_slow</c> as the <c>rope.scaling.*</c> keys.</item>
+        /// </list>
+        /// Without rope scaling, the frequencies of the default rotary embedding and the factor 1.
+        /// </summary>
+        private static (float[] frequencies, float scale) RopeFrequencies(GgufFile file, string type, float theta, int ropeDim) {
+            string key = $"{file.Architecture}.rope.scaling.";
+            int count = ropeDim / 2;
+            float[] Default(float divisor) => Enumerable.Range(0, count).Select(i => 1f / (divisor * MathF.Pow(theta, 2f * i / ropeDim))).ToArray();
+            if (type == "linear") {
+                return (Default(file.GetValue<float>(key + "factor")), 1f);
+            }
+            if (type != "yarn") {
+                return (Default(1f), 1f);
+            }
+            float factor = file.GetValue<float>(key + "factor");
+            int original = file.GetValue<int>(key + "original_context_length");
+            static float MScale(float scale) => scale <= 1f ? 1f : 0.1f * MathF.Log(scale) + 1f;
+            float attentionFactor = file.TryGetValue(key + "yarn_attn_factor", out float attn) ? attn : MScale(factor);
+            // transformers takes 32 and 1 for missing or zero values (get("beta_fast") or 32).
+            float betaFast = file.TryGetValue(key + "yarn_beta_fast", out float fast) && fast != 0f ? fast : 32f;
+            float betaSlow = file.TryGetValue(key + "yarn_beta_slow", out float slow) && slow != 0f ? slow : 1f;
+            bool truncate = !file.TryGetValue(key + "yarn_truncate", out bool t) || t;
+            // The dimension at which a frequency makes numRotations turns over the original context.
+            double CorrectionDim(float numRotations) =>
+                ropeDim * Math.Log(original / (numRotations * 2 * Math.PI)) / (2 * Math.Log(theta));
+            double low = CorrectionDim(betaFast), high = CorrectionDim(betaSlow);
+            if (truncate) {
+                (low, high) = (Math.Floor(low), Math.Ceiling(high));
+            }
+            (low, high) = (Math.Max(low, 0), Math.Min(high, ropeDim - 1));
+            if (low == high) {
+                high += 0.001; // as transformers, against a division by zero
+            }
+            var frequencies = new float[count];
+            for (int i = 0; i < count; i++) {
+                float posFreq = MathF.Pow(theta, 2f * i / ropeDim);
+                float extrapolation = 1f / posFreq, interpolation = 1f / (factor * posFreq);
+                // 1 for the high frequencies, which keep their value, 0 for the low ones, which are interpolated.
+                float extrapolationFactor = 1f - (float)Math.Clamp((i - low) / (high - low), 0, 1);
+                frequencies[i] = interpolation * (1f - extrapolationFactor) + extrapolation * extrapolationFactor;
+            }
+            return (frequencies, attentionFactor);
         }
 
         private static FunctionalTensor Silu(FunctionalTensor x) => x * F.Sigmoid(x);

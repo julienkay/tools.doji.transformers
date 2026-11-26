@@ -44,6 +44,14 @@
     {
       "id": "julienkay/tiny-random-Phi3ForCausalLM-LongRoPE-GGUF",
       "revision": "daecaa0f03e459e4a522d9192c9944ece463643a"
+    },
+    {
+      "id": "julienkay/tiny-random-LlamaForCausalLM-LinearRoPE-GGUF",
+      "revision": "d337a1dbcf62d150430db6fb4f4687a06758d152"
+    },
+    {
+      "id": "julienkay/tiny-random-Qwen2ForCausalLM-YaRN-GGUF",
+      "revision": "fdf5b0ae6c4806179416d570d8997662123b0758"
     }
   ]
 }
