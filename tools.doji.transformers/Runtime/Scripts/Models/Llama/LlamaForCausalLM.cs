@@ -47,7 +47,7 @@ namespace Doji.AI.Transformers {
 
         /// <summary>
         /// Loads a model from a GGUF file of llama.cpp (architecture <c>llama</c>). The tensors stay in the file
-        /// until the worker needs them. Q8_0, Q4_K, Q5_K and Q6_K weights stay quantized on the device, F32 tensors
+        /// until the worker needs them. Q4_0, Q4_1, Q5_0, Q5_1, Q8_0 and K-quant (Q2_K to Q6_K) weights stay quantized on the device, F32 tensors
         /// stay float32, and other types become float16.
         /// </summary>
         public static LlamaForCausalLM FromGguf(string path, BackendType backend = BackendType.GPUCompute) {

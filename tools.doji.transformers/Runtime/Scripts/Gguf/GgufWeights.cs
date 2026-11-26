@@ -12,7 +12,7 @@ namespace Doji.AI.Transformers {
     /// staging memory of the upload.
     /// </summary>
     /// <remarks>
-    /// <para>Linear and embedding weights of type Q8_0, Q4_K, Q5_K or Q6_K stay in their blocks on the device
+    /// <para>Linear and embedding weights of type Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q2_K, Q3_K, Q4_K, Q5_K or Q6_K stay in their blocks on the device
     /// (<see cref="BlockQuant"/>): <see cref="MatMul"/> and <see cref="Embedding"/> read them with the layers of
     /// BlockQuant, which compute with the values of the dequantization of ggml. Linear and embedding weights of other
     /// types except F32 (F16, BF16, other quantized types) become float16 in the F16 format of BlockQuant, so the
@@ -70,7 +70,7 @@ namespace Doji.AI.Transformers {
         public ModelFile Compile() {
             if (_converted.Count > 0) {
                 UnityEngine.Debug.LogWarning($"{File.Path}: tensors of type {string.Join(", ", _converted)} load as float16, which takes more memory. " +
-                    "Q8_0, Q4_K, Q5_K and Q6_K tensors stay quantized on the device.");
+                    "Linear and embedding weights of type Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q2_K, Q3_K, Q4_K, Q5_K and Q6_K stay quantized on the device.");
             }
             return _weights.Compile();
         }
@@ -81,6 +81,12 @@ namespace Doji.AI.Transformers {
                 case GgufType.Q4_K: format = BlockQuantFormat.Q4_K; return true;
                 case GgufType.Q6_K: format = BlockQuantFormat.Q6_K; return true;
                 case GgufType.Q5_K: format = BlockQuantFormat.Q5_K; return true;
+                case GgufType.Q4_0: format = BlockQuantFormat.Q4_0; return true;
+                case GgufType.Q4_1: format = BlockQuantFormat.Q4_1; return true;
+                case GgufType.Q5_0: format = BlockQuantFormat.Q5_0; return true;
+                case GgufType.Q5_1: format = BlockQuantFormat.Q5_1; return true;
+                case GgufType.Q2_K: format = BlockQuantFormat.Q2_K; return true;
+                case GgufType.Q3_K: format = BlockQuantFormat.Q3_K; return true;
                 default: format = default; return false;
             }
         }
