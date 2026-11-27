@@ -57,6 +57,11 @@ namespace Doji.AI.Transformers {
                 PreTokenizer = Sequence(new JObject { ["type"] = "Digits", ["individual_digits"] = true }, ByteLevel(useRegex: true, trimOffsets: true)),
                 Decoder = ByteLevel(useRegex: true, trimOffsets: true),
             },
+            // OLMo and TriLM: the GPT-2 regex of ByteLevel, as the GPT2Tokenizer that transformers builds.
+            ["olmo"] = () => new Parts {
+                PreTokenizer = ByteLevel(useRegex: true, trimOffsets: true),
+                Decoder = ByteLevel(useRegex: true, trimOffsets: true),
+            },
         };
 
         /// <summary>Whether this package can build the tokenizer of <paramref name="file"/>.</summary>
@@ -116,6 +121,38 @@ namespace Doji.AI.Transformers {
             return tokenizer;
         }
 
+        // GPT-2's printable character of each byte (bytes_to_unicode).
+        private static readonly char[] ByteChars = CreateByteChars();
+        private static readonly HashSet<char> ByteAlphabet = new(ByteChars);
+
+        private static char[] CreateByteChars() {
+            var map = new char[256];
+            int n = 0;
+            for (int b = 0; b < 256; b++) {
+                bool printable = b is >= '!' and <= '~' or >= 0xA1 and <= 0xAC or >= 0xAE and <= 0xFF;
+                map[b] = printable ? (char)b : (char)(256 + n++);
+            }
+            return map;
+        }
+
+        private static bool InByteAlphabet(string token) {
+            foreach (char c in token) {
+                if (!ByteAlphabet.Contains(c)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static string ByteLevelSpelling(string token) {
+            byte[] bytes = System.Text.Encoding.UTF8.GetBytes(token);
+            var chars = new char[bytes.Length];
+            for (int i = 0; i < bytes.Length; i++) {
+                chars[i] = ByteChars[bytes[i]];
+            }
+            return new string(chars);
+        }
+
         /// <summary>The <c>tokenizer.json</c> of the tokenizer of <paramref name="file"/>.</summary>
         public static string TokenizerJson(GgufFile file) {
             string model = file.GetValue("tokenizer.ggml.model", "");
@@ -137,8 +174,15 @@ namespace Doji.AI.Transformers {
                 if (type == 5) {
                     continue;
                 }
-                vocab[tokens[i]] = i;
-                if (type == 3 || type == 4) {
+                // A token with characters outside the byte alphabet (the raw spaces of OLMo, for example) is spelled
+                // in it, as transformers does.
+                vocab[InByteAlphabet(tokens[i]) ? tokens[i] : ByteLevelSpelling(tokens[i])] = i;
+            }
+            for (int i = 0; i < tokens.Length; i++) {
+                int type = types?[i] ?? 1;
+                // As transformers: a control token outside the byte alphabet is a mislabel of llama.cpp, and a user
+                // defined token is added only when the vocabulary has it as it is.
+                if (type == 3 && InByteAlphabet(tokens[i]) || type == 4 && vocab.ContainsKey(tokens[i])) {
                     added.Add(new JObject {
                         ["id"] = i, ["content"] = tokens[i], ["single_word"] = false, ["lstrip"] = false, ["rstrip"] = false,
                         ["normalized"] = false, ["special"] = type == 3,

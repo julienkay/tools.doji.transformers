@@ -12,7 +12,7 @@ namespace Doji.AI.Transformers {
     /// staging memory of the upload.
     /// </summary>
     /// <remarks>
-    /// <para>Linear and embedding weights of type Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q2_K, Q3_K, Q4_K, Q5_K, Q6_K, IQ4_NL, IQ4_XS, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ1_S, IQ1_M or MXFP4 stay in their blocks on the device
+    /// <para>Linear and embedding weights of type Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q2_K, Q3_K, Q4_K, Q5_K, Q6_K, IQ4_NL, IQ4_XS, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ1_S, IQ1_M, MXFP4, TQ1_0 or TQ2_0 stay in their blocks on the device
     /// (<see cref="BlockQuant"/>): <see cref="MatMul"/> and <see cref="Embedding"/> read them with the layers of
     /// BlockQuant, which compute with the values of the dequantization of ggml. Linear and embedding weights of other
     /// types except F32 (F16, BF16, other quantized types) become float16 in the F16 format of BlockQuant, so the
@@ -70,7 +70,7 @@ namespace Doji.AI.Transformers {
         public ModelFile Compile() {
             if (_converted.Count > 0) {
                 UnityEngine.Debug.LogWarning($"{File.Path}: tensors of type {string.Join(", ", _converted)} load as float16, which takes more memory. " +
-                    "Linear and embedding weights of type Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q2_K, Q3_K, Q4_K, Q5_K, Q6_K, IQ4_NL, IQ4_XS, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ1_S, IQ1_M and MXFP4 stay quantized on the device.");
+                    "Linear and embedding weights of type Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q2_K, Q3_K, Q4_K, Q5_K, Q6_K, IQ4_NL, IQ4_XS, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ1_S, IQ1_M, MXFP4, TQ1_0 and TQ2_0 stay quantized on the device.");
             }
             return _weights.Compile();
         }
@@ -97,6 +97,8 @@ namespace Doji.AI.Transformers {
                 case GgufType.IQ1_S: format = BlockQuantFormat.IQ1_S; return true;
                 case GgufType.IQ1_M: format = BlockQuantFormat.IQ1_M; return true;
                 case GgufType.MXFP4: format = BlockQuantFormat.MXFP4; return true;
+                case GgufType.TQ1_0: format = BlockQuantFormat.TQ1_0; return true;
+                case GgufType.TQ2_0: format = BlockQuantFormat.TQ2_0; return true;
                 default: format = default; return false;
             }
         }

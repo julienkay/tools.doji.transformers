@@ -61,7 +61,7 @@ namespace Doji.AI.Transformers {
         /// Loads the tokenizer of a GGUF file of llama.cpp from its metadata, as transformers'
         /// <c>from_pretrained(..., gguf_file=...)</c> does: the vocabulary, the merges, the special tokens and the
         /// chat template. Supported: byte-level BPE tokenizers (<c>tokenizer.ggml.model</c> gpt2) with the
-        /// pre-tokenizers <c>qwen35</c>, <c>qwen2</c> and <c>smollm</c>, and sentencepiece BPE tokenizers
+        /// pre-tokenizers <c>qwen35</c>, <c>qwen2</c>, <c>smollm</c>, <c>llama-bpe</c> and <c>olmo</c>, and sentencepiece BPE tokenizers
         /// (<c>tokenizer.ggml.model</c> llama, for example of Phi-3) as a <see cref="LlamaTokenizer"/>.
         /// </summary>
         public static PreTrainedTokenizerBase FromGguf(string path) {

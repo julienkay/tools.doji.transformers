@@ -29,6 +29,10 @@ namespace Doji.AI.Transformers.Editor.Tests {
     [TestFixture("iq1_m", BackendType.CPU)]
     [TestFixture("mxfp4", BackendType.GPUCompute)]
     [TestFixture("mxfp4", BackendType.CPU)]
+    [TestFixture("tq1_0", BackendType.GPUCompute)]
+    [TestFixture("tq1_0", BackendType.CPU)]
+    [TestFixture("tq2_0", BackendType.GPUCompute)]
+    [TestFixture("tq2_0", BackendType.CPU)]
     public class GgufWeightTypesTest {
 
         private const string Prefix = "tiny_llama_wide";

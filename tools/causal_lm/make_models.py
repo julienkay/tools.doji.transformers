@@ -22,7 +22,7 @@ Usage:
   python make_models.py tiny <out folder> [--arch llama|phi3|qwen3_5|qwen3|qwen2|phi3_longrope|llama_linear|qwen2_yarn|llama_wide] [--no-onnx]
   python make_models.py references <tiny onnx folder> [--arch llama|phi3|qwen3_5|qwen3]
   python make_models.py gguf-references <tiny torch folder> <folder of model-{f32,bf16,q8_0}.gguf> [--arch qwen3_5] [--f32]
-  python make_models.py gguf-random <f32 gguf> <out gguf> --type IQ4_NL|IQ4_XS|IQ2_XXS|IQ2_XS|IQ2_S|IQ3_XXS|IQ3_S|IQ1_S|IQ1_M|MXFP4 [--seed 0]
+  python make_models.py gguf-random <f32 gguf> <out gguf> --type IQ4_NL|IQ4_XS|IQ2_XXS|IQ2_XS|IQ2_S|IQ3_XXS|IQ3_S|IQ1_S|IQ1_M|MXFP4|TQ1_0|TQ2_0 [--seed 0]
   python make_models.py gguf-file-references <tiny torch folder> <gguf file> <name> [--arch llama_wide]
   python make_models.py upload <folder> <repo id>
 """
@@ -452,7 +452,7 @@ def gguf_references(args):
 
 # Offsets of the float16 scales d in a block of each type that gguf-random writes. IQ1_M holds d in the top 4 bits
 # of its 4 uint16 scales instead (set_scale).
-RANDOM_SCALES = {"IQ4_NL": [0], "IQ4_XS": [0], "IQ2_XXS": [0], "IQ2_XS": [0], "IQ2_S": [0], "IQ3_XXS": [0], "IQ3_S": [0], "IQ1_S": [0], "IQ1_M": [], "MXFP4": []}
+RANDOM_SCALES = {"IQ4_NL": [0], "IQ4_XS": [0], "IQ2_XXS": [0], "IQ2_XS": [0], "IQ2_S": [0], "IQ3_XXS": [0], "IQ3_S": [0], "IQ1_S": [0], "IQ1_M": [], "MXFP4": [], "TQ1_0": [52], "TQ2_0": [64]}
 
 
 def gguf_random(args):
@@ -496,6 +496,10 @@ def gguf_random(args):
         rows, cols = data.shape
         assert cols % block == 0, (tensor.name, data.shape)
         raw = rng.integers(0, 256, size=(rows * cols // block, size), dtype=np.uint8)
+        if args.type == "TQ2_0":
+            # Only the crumbs 0, 1 and 2 are ternary values; random bytes would also hold 3 (the value 2).
+            crumbs = rng.integers(0, 3, size=(raw.shape[0], 64, 4), dtype=np.uint8)
+            raw[:, :64] = (crumbs << np.array([0, 2, 4, 6], dtype=np.uint8)).sum(axis=-1, dtype=np.uint8)
         set_scale(raw, np.float16(1))
         unit = gguf.quants.dequantize(raw.reshape(-1), qtype)
         set_scale(raw, np.float16(data.std() / unit.std()))
