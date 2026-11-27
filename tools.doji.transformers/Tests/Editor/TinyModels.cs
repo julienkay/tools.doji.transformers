@@ -75,7 +75,7 @@ namespace Doji.AI.Transformers.Editor.Tests {
         /// <summary>
         /// A 2-layer random-weight LlamaForCausalLM with hidden size 256 and the tokenizer of
         /// HuggingFaceTB/SmolLM2-135M-Instruct (make_models.py tiny --arch llama_wide), as GGUF files whose matrices
-        /// hold random blocks of one weight type each (make_models.py gguf-random): model-iq4_nl.gguf, model-iq4_xs.gguf.
+        /// hold random blocks of one weight type each (make_models.py gguf-random): model-iq4_nl.gguf, model-iq4_xs.gguf, model-iq2_xxs.gguf and so on.
         /// </summary>
         public const string LlamaWideGguf = "julienkay/tiny-random-LlamaForCausalLM-Wide-GGUF";
 
