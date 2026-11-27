@@ -22,7 +22,7 @@ Usage:
   python make_models.py tiny <out folder> [--arch llama|phi3|qwen3_5|qwen3|qwen2|phi3_longrope|llama_linear|qwen2_yarn|llama_wide] [--no-onnx]
   python make_models.py references <tiny onnx folder> [--arch llama|phi3|qwen3_5|qwen3]
   python make_models.py gguf-references <tiny torch folder> <folder of model-{f32,bf16,q8_0}.gguf> [--arch qwen3_5] [--f32]
-  python make_models.py gguf-random <f32 gguf> <out gguf> --type IQ4_NL|IQ4_XS|IQ2_XXS|IQ2_XS|IQ2_S|IQ3_XXS|IQ3_S|IQ1_S|IQ1_M [--seed 0]
+  python make_models.py gguf-random <f32 gguf> <out gguf> --type IQ4_NL|IQ4_XS|IQ2_XXS|IQ2_XS|IQ2_S|IQ3_XXS|IQ3_S|IQ1_S|IQ1_M|MXFP4 [--seed 0]
   python make_models.py gguf-file-references <tiny torch folder> <gguf file> <name> [--arch llama_wide]
   python make_models.py upload <folder> <repo id>
 """
@@ -452,7 +452,7 @@ def gguf_references(args):
 
 # Offsets of the float16 scales d in a block of each type that gguf-random writes. IQ1_M holds d in the top 4 bits
 # of its 4 uint16 scales instead (set_scale).
-RANDOM_SCALES = {"IQ4_NL": [0], "IQ4_XS": [0], "IQ2_XXS": [0], "IQ2_XS": [0], "IQ2_S": [0], "IQ3_XXS": [0], "IQ3_S": [0], "IQ1_S": [0], "IQ1_M": []}
+RANDOM_SCALES = {"IQ4_NL": [0], "IQ4_XS": [0], "IQ2_XXS": [0], "IQ2_XS": [0], "IQ2_S": [0], "IQ3_XXS": [0], "IQ3_S": [0], "IQ1_S": [0], "IQ1_M": [], "MXFP4": []}
 
 
 def gguf_random(args):
@@ -479,6 +479,9 @@ def gguf_random(args):
     def set_scale(raw, d):
         for o in RANDOM_SCALES[args.type]:
             raw[:, o:o + 2] = np.frombuffer(d.tobytes(), dtype=np.uint8)
+        if args.type == "MXFP4":
+            # An E8M0 exponent in byte 0: the power of two nearest to d (the values of MXFP4 are doubled).
+            raw[:, 0] = np.uint8(128 + round(np.log2(float(d))))
         if args.type == "IQ1_M":
             bits = int(d.view(np.uint16))
             for i in range(4):
