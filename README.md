@@ -160,12 +160,12 @@ Larger GGUF files with quantized types (`FromGguf`, `BackendType.GPUCompute`, he
 
 - The 27B file is near the 12 GB of the GPU. On D3D12, its decode is much slower than on Vulkan.
 
-Prefill of a prompt of 2021 tokens with the same files (D3D12, same setup, one run each, chunks of 256 tokens). The earlier version is the one before the float4 tiles of the tiled BlockQuant kernels (sentis-utils), measured the same day:
+Prefill of a prompt of 2021 tokens with the same files (D3D12, same setup, one run each, chunks of 256 tokens). The earlier version is the one before the float4 tiles and the prefetch of the tiled BlockQuant kernels (sentis-utils), measured the same day:
 
 | File | Prefill | Prefill, earlier version |
 |---|---|---|
-| Qwen_Qwen3-8B-Q8_0.gguf | 8.2 s (247 tokens/s) | 15.2 s (133 tokens/s) |
-| Qwen_Qwen3-14B-IQ4_XS.gguf | 13.2 s (153 tokens/s) | 25.0 s (81 tokens/s) |
+| Qwen_Qwen3-8B-Q8_0.gguf | 7.1 s (284 tokens/s) | 15.2 s (133 tokens/s) |
+| Qwen_Qwen3-14B-IQ4_XS.gguf | 11.2 s (180 tokens/s) | 25.0 s (81 tokens/s) |
 
 Phi-3.5-mini-instruct-Q8_0.gguf with a prompt of 4200 tokens, longer than its original context of 4096 tokens (same setup, two to three runs each). With `StaticCache`, the cache has 4248 positions. Peak VRAM is above idle, from `nvidia-smi`. Private bytes include the D3D12 reservation of GPU memory:
 
