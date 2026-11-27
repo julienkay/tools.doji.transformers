@@ -73,6 +73,13 @@ namespace Doji.AI.Transformers.Editor.Tests {
         public const string Qwen2YarnGguf = "julienkay/tiny-random-Qwen2ForCausalLM-YaRN-GGUF";
 
         /// <summary>
+        /// A 2-layer random-weight LlamaForCausalLM with hidden size 256 and the tokenizer of
+        /// HuggingFaceTB/SmolLM2-135M-Instruct (make_models.py tiny --arch llama_wide), as GGUF files whose matrices
+        /// hold random blocks of one weight type each (make_models.py gguf-random): model-iq4_nl.gguf, model-iq4_xs.gguf.
+        /// </summary>
+        public const string LlamaWideGguf = "julienkay/tiny-random-LlamaForCausalLM-Wide-GGUF";
+
+        /// <summary>
         /// The vocabulary-only GGUF file of the tokenizer of Llama 3 (pre-tokenizer llama-bpe) from llama.cpp, with its
         /// test texts and encodings.
         /// </summary>

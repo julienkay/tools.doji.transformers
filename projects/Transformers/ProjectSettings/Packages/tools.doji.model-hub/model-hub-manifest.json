@@ -52,6 +52,10 @@
     {
       "id": "julienkay/tiny-random-Qwen2ForCausalLM-YaRN-GGUF",
       "revision": "fdf5b0ae6c4806179416d570d8997662123b0758"
+    },
+    {
+      "id": "julienkay/tiny-random-LlamaForCausalLM-Wide-GGUF",
+      "revision": "f5765fefb08ffed915c8463f8a6d7d1222a395ef"
     }
   ]
 }

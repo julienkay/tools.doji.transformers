@@ -19,9 +19,11 @@ Qwen3.5 mixes full attention with linear attention layers, whose inputs and outp
 
 Usage:
   python make_models.py export <model id or folder> <out folder> [--dtype float16]
-  python make_models.py tiny <out folder> [--arch llama|phi3|qwen3_5|qwen3|qwen2|phi3_longrope|llama_linear|qwen2_yarn] [--no-onnx]
+  python make_models.py tiny <out folder> [--arch llama|phi3|qwen3_5|qwen3|qwen2|phi3_longrope|llama_linear|qwen2_yarn|llama_wide] [--no-onnx]
   python make_models.py references <tiny onnx folder> [--arch llama|phi3|qwen3_5|qwen3]
   python make_models.py gguf-references <tiny torch folder> <folder of model-{f32,bf16,q8_0}.gguf> [--arch qwen3_5] [--f32]
+  python make_models.py gguf-random <f32 gguf> <out gguf> --type IQ4_NL|IQ4_XS [--seed 0]
+  python make_models.py gguf-file-references <tiny torch folder> <gguf file> <name> [--arch llama_wide]
   python make_models.py upload <folder> <repo id>
 """
 import argparse
@@ -56,6 +58,8 @@ TINY = {
     # Only for the GGUF tests of rope scaling: the tiny Llama with linear scaling, the tiny Qwen2 with YaRN.
     "llama_linear": dict(prefix="tiny_llama_linear", tokenizer=("HuggingFaceTB/SmolLM2-135M-Instruct", "12fd25f77366fa6b3b4b768ec3050bf629380bac")),
     "qwen2_yarn": dict(prefix="tiny_qwen2_yarn", tokenizer=("Qwen/Qwen2.5-0.5B-Instruct", "7ae557604adf67be50417f59c2c2f167def9a775")),
+    # Only for the GGUF tests of the weight types with blocks of 256 values: every row holds whole blocks.
+    "llama_wide": dict(prefix="tiny_llama_wide", tokenizer=("HuggingFaceTB/SmolLM2-135M-Instruct", "12fd25f77366fa6b3b4b768ec3050bf629380bac")),
 }
 
 
@@ -77,6 +81,12 @@ def tiny_config(arch):
             num_key_value_heads=2, max_position_embeddings=256, rms_norm_eps=1e-6,
             tie_word_embeddings=True, bos_token_id=None, eos_token_id=151645, pad_token_id=151643, initializer_range=0.5,
             rope_parameters={"rope_type": "yarn", "rope_theta": 10000.0, "factor": 4.0, "original_max_position_embeddings": 64})
+    if arch == "llama_wide":
+        from transformers import LlamaConfig
+        return LlamaConfig(
+            vocab_size=49152, hidden_size=256, intermediate_size=512, num_hidden_layers=2, num_attention_heads=4,
+            num_key_value_heads=2, max_position_embeddings=8192, rope_theta=100000, rms_norm_eps=1e-5,
+            tie_word_embeddings=True, bos_token_id=1, eos_token_id=2, pad_token_id=2, initializer_range=0.1)
     if arch == "llama":
         from transformers import LlamaConfig
         return LlamaConfig(
@@ -440,6 +450,78 @@ def gguf_references(args):
         print("wrote", name, "greedy:", generated)
 
 
+# Offsets of the float16 scales d in a block of each type that gguf-random writes.
+RANDOM_SCALES = {"IQ4_NL": [0], "IQ4_XS": [0]}
+
+
+def gguf_random(args):
+    """Writes a copy of a GGUF file whose matrices (the embedding and the linear weights) hold random blocks of a type.
+
+    gguf-py has no quantizer for most weight types. Random bytes are valid blocks of these types, and the float16
+    scale d of each block is set so that the values of a tensor have the standard deviation of the source tensor.
+    Each row holds whole blocks. The other tensors and the metadata stay as they are. The reference data comes from
+    transformers, which loads the file with the dequantization of gguf-py (gguf-file-references).
+    """
+    import gguf
+    qtype = gguf.GGMLQuantizationType[args.type]
+    block, size = gguf.GGML_QUANT_SIZES[qtype]
+    reader = gguf.GGUFReader(args.source)
+    arch = reader.get_field(gguf.Keys.General.ARCHITECTURE).contents()
+    writer = gguf.GGUFWriter(args.out, arch=arch)
+    for field in reader.fields.values():
+        if field.name == gguf.Keys.General.ARCHITECTURE or field.name.startswith("GGUF."):
+            continue
+        sub_type = field.types[-1] if field.types[0] == gguf.GGUFValueType.ARRAY else None
+        writer.add_key_value(field.name, field.contents(), field.types[0], sub_type=sub_type)
+    rng = np.random.default_rng(args.seed)
+    for tensor in reader.tensors:
+        assert tensor.tensor_type == gguf.GGMLQuantizationType.F32, (tensor.name, tensor.tensor_type)
+        data = np.array(tensor.data, dtype=np.float32)
+        if data.ndim != 2:
+            writer.add_tensor(tensor.name, data)
+            continue
+        rows, cols = data.shape
+        assert cols % block == 0, (tensor.name, data.shape)
+        raw = rng.integers(0, 256, size=(rows * cols // block, size), dtype=np.uint8)
+        for o in RANDOM_SCALES[args.type]:
+            raw[:, o:o + 2] = np.frombuffer(np.float16(1).tobytes(), dtype=np.uint8)
+        unit = gguf.quants.dequantize(raw.reshape(-1), qtype)
+        d = np.float16(data.std() / unit.std())
+        for o in RANDOM_SCALES[args.type]:
+            raw[:, o:o + 2] = np.frombuffer(d.tobytes(), dtype=np.uint8)
+        writer.add_tensor(tensor.name, raw.reshape(rows, cols // block * size), raw_dtype=qtype)
+    writer.write_header_to_file()
+    writer.write_kv_data_to_file()
+    writer.write_tensors_to_file()
+    writer.close()
+    print("wrote", args.out)
+
+
+def gguf_file_references(args):
+    """Reference data of a GGUF file from transformers, which dequantizes its tensors with gguf-py.
+
+    Unity keeps the blocks of the file on the device (BlockQuant of sentis-utils) and computes with the same
+    dequantized values.
+    """
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    prefix = TINY[args.arch]["prefix"]
+    tokenizer = AutoTokenizer.from_pretrained(args.torch)
+    prompt = tokenizer.encode(tokenizer.apply_chat_template(MESSAGES, add_generation_prompt=True, tokenize=False))
+    write(prefix + "_prompt_ids", prompt)
+    folder, file = os.path.split(os.path.abspath(args.gguf))
+    model = AutoModelForCausalLM.from_pretrained(folder, gguf_file=file, dtype=torch.float32, attn_implementation="eager").eval()
+    with torch.no_grad():
+        out = model.generate(torch.tensor([prompt]), max_new_tokens=NEW_TOKENS, do_sample=False,
+                             output_scores=True, return_dict_in_generate=True)
+        logits = model(torch.tensor([prompt])).logits.numpy()
+    generated = out.sequences[0, len(prompt):].tolist()
+    name = f"{prefix}_gguf_{args.name}"
+    write(name + "_last_logits", [float(x) for x in logits[0, -1, :64]])
+    write(name + "_greedy", generated)
+    gap = min(float(s[0].topk(2).values.diff().abs()) for s in out.scores)
+    print("wrote", name, "greedy:", generated, "smallest top-2 logit gap:", gap)
+
+
 def upload(args):
     from huggingface_hub import HfApi
     api = HfApi()
@@ -461,6 +543,11 @@ def main():
     p = sub.add_parser("gguf-references"); p.add_argument("torch"); p.add_argument("gguf")
     p.add_argument("--arch", choices=list(TINY), default="qwen3_5"); p.add_argument("--f32", action="store_true")
     p.set_defaults(run=gguf_references)
+    p = sub.add_parser("gguf-random"); p.add_argument("source"); p.add_argument("out")
+    p.add_argument("--type", choices=list(RANDOM_SCALES), required=True); p.add_argument("--seed", type=int, default=0)
+    p.set_defaults(run=gguf_random)
+    p = sub.add_parser("gguf-file-references"); p.add_argument("torch"); p.add_argument("gguf"); p.add_argument("name")
+    p.add_argument("--arch", choices=list(TINY), default="llama_wide"); p.set_defaults(run=gguf_file_references)
     p = sub.add_parser("upload"); p.add_argument("folder"); p.add_argument("repo"); p.set_defaults(run=upload)
     args = parser.parse_args()
     args.run(args)
