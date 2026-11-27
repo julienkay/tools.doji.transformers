@@ -49,7 +49,7 @@ namespace Doji.AI.Transformers {
 
         /// <summary>
         /// Loads a model from a GGUF file of llama.cpp (architecture <c>qwen35</c>). The tensors stay in the file
-        /// until the worker needs them. Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, K-quant (Q2_K to Q6_K), IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_NL and IQ4_XS weights stay quantized on the device, F32 tensors
+        /// until the worker needs them. Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, K-quant (Q2_K to Q6_K), IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_NL and IQ4_XS weights stay quantized on the device, F32 tensors
         /// stay float32, and other types become float16.
         /// </summary>
         public static Qwen3_5ForCausalLM FromGguf(string path, BackendType backend = BackendType.GPUCompute) {
