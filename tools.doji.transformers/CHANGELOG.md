@@ -63,6 +63,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 - On the GPU backend, the main thread stopped at the start of each step of `GenerateAsync` until the GPU had done the work of the step before, because the model read the sequence length back from the GPU. Models loaded from a file and models created from a `Model` in memory now keep it on the CPU.
 - In the text generation sample, Up arrow in the message field after sending a multiline prompt crashed the Unity Editor. The sample now resets the caret when it clears the field.
+- On Direct3D 12, a run of a large model on the GPU backend, for example the prefill of a 27B or 32B GGUF model, could stop with "Device removal" (887a0006): Unity sent the whole run as one GPU submission, and Windows resets the GPU when one submission runs longer than 2 seconds. A run now goes to the GPU in parts of a few layers each.
 
 ### Removed
 

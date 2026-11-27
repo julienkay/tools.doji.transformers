@@ -48,6 +48,9 @@ namespace Doji.AI.Transformers {
         /// executes it after each run, and <see cref="RunInParts"/> after each part. Null on the CPU backend.
         /// </summary>
         private readonly CommandBuffer _commandBuffer;
+
+        // The layers of the worker per GPU submission of a run (see Run).
+        internal static int LayersPerSubmission = 64;
         private readonly int _inputIds, _attentionMask, _positionIds, _logits;
         /// <summary>The index of the <see cref="SequenceLengthInput"/> input, or -1 if the model has none.</summary>
         private readonly int _sequenceLength;
@@ -321,9 +324,11 @@ namespace Doji.AI.Transformers {
             var inputs = SetInputs(inputIds, cache, sequenceLength);
             try {
                 if (_commandBuffer != null) {
-                    _commandBuffer.ScheduleWorker(_worker);
-                    Graphics.ExecuteCommandBuffer(_commandBuffer);
-                    _commandBuffer.Clear();
+                    // In parts of LayersPerSubmission layers, each its own GPU submission: Windows resets the GPU when
+                    // one submission runs longer than 2 s, as the prefill of a model of 27B or more parameters can.
+                    int layers = 0;
+                    var schedule = _commandBuffer.ScheduleInParts(_worker, () => ++layers % LayersPerSubmission == 0);
+                    while (schedule.MoveNext()) { }
                 } else {
                     _worker.Schedule();
                 }
