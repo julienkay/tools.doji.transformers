@@ -160,6 +160,13 @@ Larger GGUF files with quantized types (`FromGguf`, `BackendType.GPUCompute`, he
 
 - The 27B file is near the 12 GB of the GPU. On D3D12, its decode is much slower than on Vulkan.
 
+Prefill of a prompt of 2021 tokens with the same files (D3D12, same setup, one run each, chunks of 256 tokens). The earlier version is the one before the float4 tiles of the tiled BlockQuant kernels (sentis-utils), measured the same day:
+
+| File | Prefill | Prefill, earlier version |
+|---|---|---|
+| Qwen_Qwen3-8B-Q8_0.gguf | 8.2 s (247 tokens/s) | 15.2 s (133 tokens/s) |
+| Qwen_Qwen3-14B-IQ4_XS.gguf | 13.2 s (153 tokens/s) | 25.0 s (81 tokens/s) |
+
 Phi-3.5-mini-instruct-Q8_0.gguf with a prompt of 4200 tokens, longer than its original context of 4096 tokens (same setup, two to three runs each). With `StaticCache`, the cache has 4248 positions. Peak VRAM is above idle, from `nvidia-smi`. Private bytes include the D3D12 reservation of GPU memory:
 
 | Graphics API | Cache | Prefill | Peak VRAM | Peak private bytes | Decode after it |
@@ -187,7 +194,7 @@ SmolLM2-1.7B-Instruct-sentis-float16 with a prompt of 4200 tokens (same setup, D
 - Peak VRAM is the GPU memory that the model adds, from `nvidia-smi`. In the long-prompt table, VRAM is the memory of the whole GPU while the model holds its cache.
 - Peak RAM is the resident memory (working set) that the Editor process adds while it loads and runs the model.
 - D3D12 is the default graphics API of Unity 6 on Windows. On D3D12, GPU memory that a model frees during a long prompt can't be reused in the same frame, so long prompts need more VRAM. To use D3D11, turn off *Auto Graphics API for Windows* in the Player settings and put Direct3D11 first, or start the Editor with `-force-d3d11`.
-- Measured on 2026-11-24 (the release Player tables of SmolLM2 and the Qwen3.5 load table on 2026-11-25, its BF16 rows, the tables of other GGUF files and the long-prompt table of SmolLM2-1.7B on 2026-11-26, the table of larger GGUF files on 2026-11-27) with `BackendType.GPUCompute`, Unity 6000.6.4f1, an NVIDIA GeForce RTX 3060 (12 GB) and an Intel Core i7-4790K. The D3D11 numbers come from one run per model.
+- Measured on 2026-11-24 (the release Player tables of SmolLM2 and the Qwen3.5 load table on 2026-11-25, its BF16 rows, the tables of other GGUF files and the long-prompt table of SmolLM2-1.7B on 2026-11-26, the tables of larger GGUF files on 2026-11-27) with `BackendType.GPUCompute`, Unity 6000.6.4f1, an NVIDIA GeForce RTX 3060 (12 GB) and an Intel Core i7-4790K. The D3D11 numbers come from one run per model.
 
 ## Roadmap:
 
