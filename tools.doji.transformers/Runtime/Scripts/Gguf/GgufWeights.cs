@@ -21,7 +21,7 @@ namespace Doji.AI.Transformers {
     /// the graph casts to float32 where a layer reads them. The float16 values are those of the dequantization of
     /// ggml, rounded to float16.</para>
     /// </remarks>
-    internal sealed class GgufWeights {
+    public sealed class GgufWeights {
 
         private readonly ExternalWeights _weights;
         private readonly Source _source;

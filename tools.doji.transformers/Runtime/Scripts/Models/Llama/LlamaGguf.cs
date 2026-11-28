@@ -25,12 +25,14 @@ namespace Doji.AI.Transformers {
     /// the rows of the gate and up weights, as in transformers. A long-context Phi-3 model has the LongRoPE factors
     /// <c>rope_factors_short</c> and <c>rope_factors_long</c>.</item>
     /// </list>
+    /// <see cref="HiddenStates"/> builds the layers into a graph of another package, for example the text encoder of
+    /// a diffusion model.
     /// </remarks>
-    internal static class LlamaGguf {
+    public static class LlamaGguf {
 
-        public const string Llama = "llama", Qwen2 = "qwen2", Qwen3 = "qwen3", Phi3 = "phi3";
+        internal const string Llama = "llama", Qwen2 = "qwen2", Qwen3 = "qwen3", Phi3 = "phi3";
 
-        public static readonly string[] Architectures = { Llama, Qwen2, Qwen3, Phi3 };
+        internal static readonly string[] Architectures = { Llama, Qwen2, Qwen3, Phi3 };
 
         /// <summary>
         /// The config of the model class of transformers for the architecture of <paramref name="file"/>.
@@ -64,7 +66,7 @@ namespace Doji.AI.Transformers {
         };
 
         /// <summary>Creates the model class of transformers for the architecture of <paramref name="file"/>.</summary>
-        public static PreTrainedModel Create(GgufFile file, ModelFile model, PretrainedConfig config, GenerationConfig generationConfig, BackendType backend) {
+        internal static PreTrainedModel Create(GgufFile file, ModelFile model, PretrainedConfig config, GenerationConfig generationConfig, BackendType backend) {
             return file.Architecture switch {
                 Llama => new LlamaForCausalLM(model, config, generationConfig, backend),
                 Qwen2 => new Qwen2ForCausalLM(model, config, generationConfig, backend),
@@ -78,22 +80,9 @@ namespace Doji.AI.Transformers {
         /// Builds the graph, and returns a <see cref="ModelFile"/> that reads the weights from
         /// <paramref name="file"/> when it creates a worker.
         /// </summary>
-        public static ModelFile Build(GgufFile file, PretrainedConfig config) {
-            string arch = file.Architecture;
-            float eps = file.GetValue<float>($"{arch}.attention.layer_norm_rms_epsilon");
-            float theta = file.GetValue($"{arch}.rope.freq_base", 10000f);
-            int hidden = config.HiddenSize, heads = config.NumAttentionHeads, kvHeads = config.NumKeyValueHeads.Value;
-            int headDim = config.HeadDim.Value, layers = config.NumHiddenLayers;
-            int ropeDim = file.GetValue($"{arch}.rope.dimension_count", headDim);
-            bool pairs = arch == Llama;
+        internal static ModelFile Build(GgufFile file, PretrainedConfig config) {
+            int kvHeads = config.NumKeyValueHeads.Value, headDim = config.HeadDim.Value, layers = config.NumHiddenLayers;
             bool longRope = file.ContainsTensor("rope_factors_long.weight");
-            if (longRope && !file.ContainsTensor("rope_factors_short.weight")) {
-                throw new NotSupportedException($"{file.Path} has rope_factors_long but no rope_factors_short.");
-            }
-            string ropeScaling = file.GetValue($"{arch}.rope.scaling.type", "none");
-            if (ropeScaling is not ("none" or "" or "linear" or "yarn") && !(ropeScaling == "longrope" && longRope)) {
-                throw new NotSupportedException($"{file.Path} has the rope scaling '{ropeScaling}', which is not supported.");
-            }
 
             var graph = new FunctionalGraph();
             var w = new GgufWeights(file, graph);
@@ -110,6 +99,77 @@ namespace Doji.AI.Transformers {
             // Before the weights: GgufWeights adds each weight as an input of the graph, after the inputs of the model.
             var cachePosition = graph.AddInput<int>(new DynamicTensorShape(-1), PreTrainedModel.CachePositionInput);
             var sequenceLength = longRope ? graph.AddInput<int>(new DynamicTensorShape(1), PreTrainedModel.SequenceLengthInput) : null;
+
+            var outputs = new List<(FunctionalTensor, string)>();
+            var hiddenStates = Decoder(w, config, inputIds, attentionMask, positionIds, layers, past, cachePosition, sequenceLength, outputs, null);
+            hiddenStates = F.RMSNorm(hiddenStates, w.Weight("output_norm.weight"), Epsilon(file));
+            // Only the last position, as transformers' generate asks for it (logits_to_keep=1): the head of a large
+            // vocabulary is most of the work of a prompt otherwise. Tied embeddings: a file without output.weight uses
+            // the embedding table as the head.
+            hiddenStates = hiddenStates[.., ^1.., ..];
+            graph.AddOutput(w.MatMul(hiddenStates, w.Has("output.weight") ? "output.weight" : "token_embd.weight"), "logits");
+            foreach (var (tensor, name) in outputs) {
+                graph.AddOutput(tensor, name);
+            }
+            return w.Compile();
+        }
+
+        /// <summary>
+        /// Adds the first <paramref name="layers"/> layers of the model in <paramref name="weights"/> to its graph,
+        /// without a KV cache, and returns the hidden states of transformers' <c>output_hidden_states</c>: element k
+        /// is the input of layer k, and element <paramref name="layers"/> the output of the last layer. When
+        /// <paramref name="layers"/> is all the layers of the model, the last element is after the final norm, as in
+        /// transformers. The positions are 0, 1, 2, ..., as transformers takes them without <c>position_ids</c>.
+        /// </summary>
+        /// <param name="weights">The weights of a GGUF file of the architecture <c>llama</c>, <c>qwen2</c>,
+        /// <c>qwen3</c> or <c>phi3</c>. Add the inputs of the graph before you call this: the weights become inputs
+        /// of the graph after them.</param>
+        /// <param name="config">The config of <see cref="Config"/>.</param>
+        /// <param name="inputIds">(1, tokens) int.</param>
+        /// <param name="attentionMask">(1, tokens) int, 0 for padding.</param>
+        /// <param name="layers">The number of layers to run, at most <see cref="PretrainedConfig.NumHiddenLayers"/>.</param>
+        public static FunctionalTensor[] HiddenStates(GgufWeights weights, PretrainedConfig config, FunctionalTensor inputIds,
+            FunctionalTensor attentionMask, int layers) {
+            if (layers < 0 || layers > config.NumHiddenLayers) {
+                throw new ArgumentOutOfRangeException(nameof(layers), $"The model has {config.NumHiddenLayers} layers, not {layers}.");
+            }
+            var positionIds = F.CumSum(F.OnesLike(inputIds), 1) - 1;
+            var hiddenStates = new List<FunctionalTensor>();
+            var last = Decoder(weights, config, inputIds, attentionMask, positionIds, layers, null, null, null, null, hiddenStates);
+            hiddenStates.Add(layers == config.NumHiddenLayers ? F.RMSNorm(last, weights.Weight("output_norm.weight"), Epsilon(weights.File)) : last);
+            return hiddenStates.ToArray();
+        }
+
+        private static float Epsilon(GgufFile file) => file.GetValue<float>($"{file.Architecture}.attention.layer_norm_rms_epsilon");
+
+        /// <summary>
+        /// The first <paramref name="layers"/> layers. With <paramref name="past"/>, each layer reads and writes its
+        /// KV cache at <paramref name="cachePosition"/> and adds the new cache to <paramref name="presents"/>.
+        /// <paramref name="inputs"/>, when set, gets the input of each layer.
+        /// </summary>
+        private static FunctionalTensor Decoder(GgufWeights w, PretrainedConfig config, FunctionalTensor inputIds,
+            FunctionalTensor attentionMask, FunctionalTensor positionIds, int layers, List<FunctionalTensor> past,
+            FunctionalTensor cachePosition, FunctionalTensor sequenceLength, List<(FunctionalTensor, string)> presents,
+            List<FunctionalTensor> inputs) {
+            var file = w.File;
+            string arch = file.Architecture;
+            float eps = Epsilon(file);
+            float theta = file.GetValue($"{arch}.rope.freq_base", 10000f);
+            int hidden = config.HiddenSize, heads = config.NumAttentionHeads, kvHeads = config.NumKeyValueHeads.Value;
+            int headDim = config.HeadDim.Value;
+            int ropeDim = file.GetValue($"{arch}.rope.dimension_count", headDim);
+            bool pairs = arch == Llama;
+            bool longRope = file.ContainsTensor("rope_factors_long.weight");
+            if (longRope && !file.ContainsTensor("rope_factors_short.weight")) {
+                throw new NotSupportedException($"{file.Path} has rope_factors_long but no rope_factors_short.");
+            }
+            if (longRope && sequenceLength == null) {
+                throw new NotSupportedException($"{file.Path} has LongRoPE, which needs the sequence length of the generation.");
+            }
+            string ropeScaling = file.GetValue($"{arch}.rope.scaling.type", "none");
+            if (ropeScaling is not ("none" or "" or "linear" or "yarn") && !(ropeScaling == "longrope" && longRope)) {
+                throw new NotSupportedException($"{file.Path} has the rope scaling '{ropeScaling}', which is not supported.");
+            }
 
             var hiddenStates = w.Embedding("token_embd.weight", inputIds.Reshape(new[] { -1 })).Reshape(new[] { 1, -1, hidden });
 
@@ -176,10 +236,10 @@ namespace Doji.AI.Transformers {
                 return w.Has(name + ".bias") ? y + w.Weight(name + ".bias") : y;
             }
 
-            var outputs = new List<(FunctionalTensor, string)>();
             int qSize = heads * headDim, kvSize = kvHeads * headDim;
             for (int i = 0; i < layers; i++) {
                 string p = $"blk.{i}.";
+                inputs?.Add(hiddenStates);
                 var residual = hiddenStates;
                 var x = F.RMSNorm(hiddenStates, w.Weight(p + "attn_norm.weight"), eps);
                 FunctionalTensor q, k, v;
@@ -199,11 +259,14 @@ namespace Doji.AI.Transformers {
                 q = Rope(q.Transpose(1, 2), heads);
                 k = Rope(k.Transpose(1, 2), kvHeads);
                 v = v.Reshape(new[] { 1, -1, kvHeads, headDim }).Transpose(1, 2);
-                // As cache.update in transformers: after the cache, or at the positions of a static cache.
-                var keys = Attention.UpdateCache(past[2 * i], k, cachePosition);
-                var values = Attention.UpdateCache(past[2 * i + 1], v, cachePosition);
-                outputs.Add((keys, $"present.{i}.key"));
-                outputs.Add((values, $"present.{i}.value"));
+                var (keys, values) = (k, v);
+                if (past != null) {
+                    // As cache.update in transformers: after the cache, or at the positions of a static cache.
+                    keys = Attention.UpdateCache(past[2 * i], k, cachePosition);
+                    values = Attention.UpdateCache(past[2 * i + 1], v, cachePosition);
+                    presents.Add((keys, $"present.{i}.key"));
+                    presents.Add((values, $"present.{i}.value"));
+                }
                 // Grouped-query attention: query head h reads key/value head h / (heads / kvHeads).
                 var attention = Attention.ScaledDotProductAttention(q, keys, values, mask, 1f / MathF.Sqrt(headDim));
                 x = Linear(attention.Transpose(1, 2).Reshape(new[] { 1, -1, qSize }), p + "attn_output");
@@ -222,16 +285,7 @@ namespace Doji.AI.Transformers {
                 }
                 hiddenStates = residual + w.MatMul(Silu(gate) * up, p + "ffn_down.weight");
             }
-            hiddenStates = F.RMSNorm(hiddenStates, w.Weight("output_norm.weight"), eps);
-            // Only the last position, as transformers' generate asks for it (logits_to_keep=1): the head of a large
-            // vocabulary is most of the work of a prompt otherwise. Tied embeddings: a file without output.weight uses
-            // the embedding table as the head.
-            hiddenStates = hiddenStates[.., ^1.., ..];
-            graph.AddOutput(w.MatMul(hiddenStates, w.Has("output.weight") ? "output.weight" : "token_embd.weight"), "logits");
-            foreach (var (tensor, name) in outputs) {
-                graph.AddOutput(tensor, name);
-            }
-            return w.Compile();
+            return hiddenStates;
         }
 
         /// <summary>
