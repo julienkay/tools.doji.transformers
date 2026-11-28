@@ -26,11 +26,13 @@ namespace Doji.AI.Transformers {
     /// <c>rope_factors_short</c> and <c>rope_factors_long</c>.</item>
     /// </list>
     /// <see cref="HiddenStates"/> builds the layers into a graph of another package, for example the text encoder of
-    /// a diffusion model.
+    /// a diffusion model. It also reads <c>qwen3vl</c> files, the language model of Qwen3-VL, for text without images:
+    /// all three axes of its multimodal rotary embedding then have the position of the token, which is the rotary
+    /// embedding of Qwen3. <see cref="Config"/> reads these files too, but they do not generate text here.
     /// </remarks>
     public static class LlamaGguf {
 
-        internal const string Llama = "llama", Qwen2 = "qwen2", Qwen3 = "qwen3", Phi3 = "phi3";
+        internal const string Llama = "llama", Qwen2 = "qwen2", Qwen3 = "qwen3", Phi3 = "phi3", Qwen3VL = "qwen3vl";
 
         internal static readonly string[] Architectures = { Llama, Qwen2, Qwen3, Phi3 };
 
@@ -62,6 +64,7 @@ namespace Doji.AI.Transformers {
             Qwen2 => "Qwen2ForCausalLM",
             Qwen3 => "Qwen3ForCausalLM",
             Phi3 => "Phi3ForCausalLM",
+            Qwen3VL => "Qwen3VLForConditionalGeneration",
             _ => throw new NotSupportedException($"GGUF files of architecture '{arch}' are not supported here."),
         };
 
@@ -119,23 +122,26 @@ namespace Doji.AI.Transformers {
         /// without a KV cache, and returns the hidden states of transformers' <c>output_hidden_states</c>: element k
         /// is the input of layer k, and element <paramref name="layers"/> the output of the last layer. When
         /// <paramref name="layers"/> is all the layers of the model, the last element is after the final norm, as in
-        /// transformers. The positions are 0, 1, 2, ..., as transformers takes them without <c>position_ids</c>.
+        /// transformers.
         /// </summary>
         /// <param name="weights">The weights of a GGUF file of the architecture <c>llama</c>, <c>qwen2</c>,
-        /// <c>qwen3</c> or <c>phi3</c>. Add the inputs of the graph before you call this: the weights become inputs
-        /// of the graph after them.</param>
+        /// <c>qwen3</c>, <c>phi3</c> or <c>qwen3vl</c>. Add the inputs of the graph before you call this: the weights
+        /// become inputs of the graph after them.</param>
         /// <param name="config">The config of <see cref="Config"/>.</param>
         /// <param name="inputIds">(1, tokens) int.</param>
         /// <param name="attentionMask">(1, tokens) int, 0 for padding.</param>
         /// <param name="layers">The number of layers to run, at most <see cref="PretrainedConfig.NumHiddenLayers"/>.</param>
+        /// <param name="positionIds">(1, tokens) int, the positions of the rotary embedding, as transformers'
+        /// <c>position_ids</c>. Without them, 0, 1, 2, .... The attention mask does not use them: a token sees the
+        /// tokens before it in the sequence, as in transformers.</param>
         public static FunctionalTensor[] HiddenStates(GgufWeights weights, PretrainedConfig config, FunctionalTensor inputIds,
-            FunctionalTensor attentionMask, int layers) {
+            FunctionalTensor attentionMask, int layers, FunctionalTensor positionIds = null) {
             if (layers < 0 || layers > config.NumHiddenLayers) {
                 throw new ArgumentOutOfRangeException(nameof(layers), $"The model has {config.NumHiddenLayers} layers, not {layers}.");
             }
-            var positionIds = F.CumSum(F.OnesLike(inputIds), 1) - 1;
+            var index = F.CumSum(F.OnesLike(inputIds), 1) - 1;
             var hiddenStates = new List<FunctionalTensor>();
-            var last = Decoder(weights, config, inputIds, attentionMask, positionIds, layers, null, null, null, null, hiddenStates);
+            var last = Decoder(weights, config, inputIds, attentionMask, positionIds ?? index, layers, null, null, null, null, hiddenStates, index);
             hiddenStates.Add(layers == config.NumHiddenLayers ? F.RMSNorm(last, weights.Weight("output_norm.weight"), Epsilon(weights.File)) : last);
             return hiddenStates.ToArray();
         }
@@ -145,12 +151,13 @@ namespace Doji.AI.Transformers {
         /// <summary>
         /// The first <paramref name="layers"/> layers. With <paramref name="past"/>, each layer reads and writes its
         /// KV cache at <paramref name="cachePosition"/> and adds the new cache to <paramref name="presents"/>.
-        /// <paramref name="inputs"/>, when set, gets the input of each layer.
+        /// <paramref name="inputs"/>, when set, gets the input of each layer. <paramref name="queryIndex"/> is the
+        /// place of each query for the attention mask, <paramref name="positionIds"/> when it is null.
         /// </summary>
         private static FunctionalTensor Decoder(GgufWeights w, PretrainedConfig config, FunctionalTensor inputIds,
             FunctionalTensor attentionMask, FunctionalTensor positionIds, int layers, List<FunctionalTensor> past,
             FunctionalTensor cachePosition, FunctionalTensor sequenceLength, List<(FunctionalTensor, string)> presents,
-            List<FunctionalTensor> inputs) {
+            List<FunctionalTensor> inputs, FunctionalTensor queryIndex = null) {
             var file = w.File;
             string arch = file.Architecture;
             float eps = Epsilon(file);
@@ -165,6 +172,9 @@ namespace Doji.AI.Transformers {
             }
             if (longRope && sequenceLength == null) {
                 throw new NotSupportedException($"{file.Path} has LongRoPE, which needs the sequence length of the generation.");
+            }
+            if (arch == Qwen3VL && file.TryGetValue($"{arch}.rope.dimension_sections", out int[] sections) && 2 * sections.Sum() != ropeDim) {
+                throw new NotSupportedException($"{file.Path} has rope sections that do not cover the head ({string.Join(", ", sections)}).");
             }
             string ropeScaling = file.GetValue($"{arch}.rope.scaling.type", "none");
             if (ropeScaling is not ("none" or "" or "linear" or "yarn") && !(ropeScaling == "longrope" && longRope)) {
@@ -224,7 +234,7 @@ namespace Doji.AI.Transformers {
             // than the window after it. As the padding mask of transformers, a key with attention_mask 0 is not
             // visible, for example a free position of a static cache. The mask is (1, 1, queries, keys).
             var keyPositions = (F.CumSum(attentionMask, 1) - 1).Unsqueeze(1).Unsqueeze(1);
-            var queryPositions = positionIds.Unsqueeze(-1).Unsqueeze(1);
+            var queryPositions = (queryIndex ?? positionIds).Unsqueeze(-1).Unsqueeze(1);
             var visible = F.LogicalAnd(F.LessEqual(keyPositions, queryPositions), F.Greater(attentionMask, F.Constant(0)).Unsqueeze(1).Unsqueeze(1));
             if (config.SlidingWindow is int window) {
                 visible = F.LogicalAnd(visible, F.Greater(keyPositions, queryPositions - window));

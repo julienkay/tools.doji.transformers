@@ -17,7 +17,7 @@ namespace Doji.AI.Transformers {
     /// each name to the normalizer, pre-tokenizer, post-processor and decoder of the <c>tokenizer.json</c> of the
     /// models that use it.
     /// </remarks>
-    internal static class GgufTokenizer {
+    public static class GgufTokenizer {
 
         private static JObject ByteLevel(bool useRegex = false, bool trimOffsets = false) =>
             new() { ["type"] = "ByteLevel", ["add_prefix_space"] = false, ["trim_offsets"] = trimOffsets, ["use_regex"] = useRegex };
