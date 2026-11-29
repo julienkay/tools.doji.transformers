@@ -21,7 +21,7 @@ namespace Doji.AI.Transformers {
     /// the graph casts to float32 where a layer reads them. The float16 values are those of the dequantization of
     /// ggml, rounded to float16.</para>
     /// </remarks>
-    public sealed class GgufWeights {
+    public sealed class GgufWeights : IWeights {
 
         private readonly ExternalWeights _weights;
         private readonly Source _source;
@@ -62,6 +62,9 @@ namespace Doji.AI.Transformers {
         }
 
         public bool Has(string name) => File.ContainsTensor(name);
+
+        /// <inheritdoc/>
+        public int[] Shape(string name) => System.Array.ConvertAll(File.GetTensor(name).Shape, d => checked((int)d));
 
         /// <summary>
         /// Compiles the graph, as <see cref="ExternalWeights.Compile"/> does. Logs a warning for quantized tensors
