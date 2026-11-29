@@ -12,14 +12,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e8c332cce3714214a46b98088ee4ae84, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Doji.ModelHub.Editor::Doji.AI.ModelHub.Editor.ProjectSettings
-  _useDefaultCacheLocation: 1
-  _customCacheLocation: 
   _defaultDelivery: 0
   _deliveryOverrides: []
-  _enabledOptionalModels:
-  - ownerId: project-manifest-c4cf25ac579e44cab3a4a8c84c3f98e0
-    modelId: julienkay/Phi-3-mini-4k-instruct-sentis-uint8
-  - ownerId: project-manifest-c4cf25ac579e44cab3a4a8c84c3f98e0
-    modelId: julienkay/SmolLM2-1.7B-Instruct-sentis-float16
-  _optionalFileSelections: []
   _conversionOverrides: []
