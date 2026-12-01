@@ -47,6 +47,8 @@ var tokenizer = await AutoTokenizer.FromPretrainedAsync(repo, ggufFile: file);
 
 GGUF files of Llama, Qwen2, Qwen3, Qwen3.5 and Phi-3 load as they are. Quantized weights stay quantized on the GPU, and the tokenizer and chat template come from the same file. `CacheImplementation = "static"` keeps decoding fast in long contexts, as `cache_implementation` does in transformers.
 
+[Diffusers](https://github.com/julienkay/tools.doji.diffusers) encodes its prompts with the text encoders and tokenizers of this package.
+
 ## Performance
 
 For example, greedy decoding of GGUF files on an RTX 3060 12 GB, after a short chat prompt:
