@@ -104,7 +104,7 @@ In a release Player (vSync on), `GenerateAsync` picks the tokens on the GPU and 
 
 Sampling uses temperature 0.7, top-k 50, top-p 0.9 and repetition penalty 1.1. The Play mode table above was measured before the sampling moved to the GPU, when each token took about 3 frames.
 
-A small model runs several steps per frame. `PreTrainedModel.Pacing` caps the main-thread time that `GenerateAsync` spends on scheduling steps per frame (`MaxMillisecondsPerFrame`, 4 ms by default). julienkay/tiny-random-LlamaForCausalLM-onnx (2 layers), 512 greedy tokens in a release Player with vSync on:
+A small model runs several steps per frame. `PreTrainedModel.Pacing` caps the main-thread time that `GenerateAsync` spends on scheduling steps per frame (`MaxMillisecondsPerFrame`, 4 ms by default). doji-tech/tiny-random-LlamaForCausalLM-onnx (2 layers), 512 greedy tokens in a release Player with vSync on:
 
 | `MaxMillisecondsPerFrame` | D3D12 | D3D11 |
 |---|---|---|

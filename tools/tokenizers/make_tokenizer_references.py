@@ -25,7 +25,7 @@ RESOURCES = os.path.normpath(os.path.join(HERE, "..", "..", "tools.doji.transfor
 
 # name: repo, revision. Made with transformers 5.x, whose tokenizers all run on the tokenizers library.
 TOKENIZERS = {
-    "smollm2": ("julienkay/tiny-random-LlamaForCausalLM-onnx", "1675db936b735d669df5a25bb238179b110486e2"),
+    "smollm2": ("doji-tech/tiny-random-LlamaForCausalLM-onnx", "1675db936b735d669df5a25bb238179b110486e2"),
     "gpt2": ("openai-community/gpt2", "607a30d783dfa663caf39e06633721c8d4cfcd7e"),
     "qwen2_5": ("Qwen/Qwen2.5-0.5B-Instruct", "7ae557604adf67be50417f59c2c2f167def9a775"),
     "phi3": ("microsoft/Phi-3-mini-4k-instruct", "f39ac1d28e925b323eae81227eaba4464caced4e"),
@@ -145,7 +145,7 @@ def references(name, repo, revision):
             "cases": cases, "calls": [call(tokenizer, kwargs) for kwargs in CALLS], "chats": chats}
 
 
-TEST_REPO = "julienkay/tiny-random-LlamaForCausalLM-onnx"
+TEST_REPO = "doji-tech/tiny-random-LlamaForCausalLM-onnx"
 FILES = {
     "gpt2": ["tokenizer.json", "tokenizer_config.json", "vocab.json", "merges.txt"],
     "qwen2_5": ["tokenizer.json", "tokenizer_config.json", "vocab.json", "merges.txt"],

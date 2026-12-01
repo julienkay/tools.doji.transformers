@@ -1,7 +1,7 @@
 {
  "source": "microsoft/Phi-3-mini-4k-instruct",
  "revision": "f39ac1d28e925b323eae81227eaba4464caced4e",
- "repo": "julienkay/tiny-random-LlamaForCausalLM-onnx",
+ "repo": "doji-tech/tiny-random-LlamaForCausalLM-onnx",
  "subfolder": "tokenizers/phi3/",
  "transformers": "5.24.0",
  "model_type": "phi3",

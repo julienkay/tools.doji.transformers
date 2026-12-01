@@ -1,7 +1,7 @@
 {
  "source": "openai/clip-vit-base-patch32",
  "revision": "3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268",
- "repo": "julienkay/tiny-random-LlamaForCausalLM-onnx",
+ "repo": "doji-tech/tiny-random-LlamaForCausalLM-onnx",
  "subfolder": "tokenizers/clip/",
  "transformers": "5.24.0",
  "model_type": "clip",

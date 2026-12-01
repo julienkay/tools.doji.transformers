@@ -1,7 +1,7 @@
 {
  "source": "openai-community/gpt2",
  "revision": "607a30d783dfa663caf39e06633721c8d4cfcd7e",
- "repo": "julienkay/tiny-random-LlamaForCausalLM-onnx",
+ "repo": "doji-tech/tiny-random-LlamaForCausalLM-onnx",
  "subfolder": "tokenizers/gpt2/",
  "transformers": "5.24.0",
  "model_type": "gpt2",

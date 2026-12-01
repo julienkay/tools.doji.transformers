@@ -1,7 +1,7 @@
 {
- "source": "julienkay/tiny-random-LlamaForCausalLM-onnx",
+ "source": "doji-tech/tiny-random-LlamaForCausalLM-onnx",
  "revision": "1675db936b735d669df5a25bb238179b110486e2",
- "repo": "julienkay/tiny-random-LlamaForCausalLM-onnx",
+ "repo": "doji-tech/tiny-random-LlamaForCausalLM-onnx",
  "subfolder": "",
  "transformers": "5.24.0",
  "model_type": "llama",

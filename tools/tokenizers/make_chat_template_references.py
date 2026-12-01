@@ -2,7 +2,7 @@
 
   python make_chat_template_references.py qwen3_5
 
-qwen3_5: the template of Qwen/Qwen3.5-0.8B (from the tiny test model julienkay/tiny-random-Qwen3_5ForCausalLM-onnx,
+qwen3_5: the template of Qwen/Qwen3.5-0.8B (from the tiny test model doji-tech/tiny-random-Qwen3_5ForCausalLM-onnx,
 which has the template of the model). It trims the content of each message, moves the thinking block of an assistant
 message out of its content, keeps it only for the assistant messages after the last user query, and renders tool
 messages as tool responses in a user message. Also: reasoning_content, tool calls with tools, and content blocks.
@@ -63,7 +63,7 @@ def qwen3_5(_):
     from huggingface_hub.constants import HF_HUB_CACHE
     from transformers import AutoTokenizer
     # The test pins a revision of the repository, so the cache has that snapshot and no "main" ref.
-    folder = glob.glob(os.path.join(HF_HUB_CACHE, "models--julienkay--tiny-random-Qwen3_5ForCausalLM-onnx", "snapshots", "*"))[0]
+    folder = glob.glob(os.path.join(HF_HUB_CACHE, "models--doji-tech--tiny-random-Qwen3_5ForCausalLM-onnx", "snapshots", "*"))[0]
     tokenizer = AutoTokenizer.from_pretrained(folder)
     chats = []
     for messages, add_generation_prompt, enable_thinking, *tools in QWEN3_5_CHATS:

@@ -2,15 +2,15 @@
   "version": 1,
   "models": [
     {
-      "id": "julienkay/tiny-random-LlamaForCausalLM-onnx",
+      "id": "doji-tech/tiny-random-LlamaForCausalLM-onnx",
       "revision": "1675db936b735d669df5a25bb238179b110486e2"
     },
     {
-      "id": "julienkay/tiny-random-Phi3ForCausalLM-onnx",
+      "id": "doji-tech/tiny-random-Phi3ForCausalLM-onnx",
       "revision": "280ba0d6f98d05922e9671d5f736634e74fd548d"
     },
     {
-      "id": "julienkay/tiny-random-Qwen3_5ForCausalLM-onnx",
+      "id": "doji-tech/tiny-random-Qwen3_5ForCausalLM-onnx",
       "revision": "7099111e249a6dcdf5abe2d0d0253a9bab357415"
     },
     {
@@ -18,19 +18,19 @@
       "revision": "4d0daaa025676ba7a9b682e2720110cbf7fb021f"
     },
     {
-      "id": "julienkay/tiny-random-Qwen3_5ForCausalLM-GGUF",
+      "id": "doji-tech/tiny-random-Qwen3_5ForCausalLM-GGUF",
       "revision": "38b12aa0598fa7911a6afcc165fc7522a4b59192"
     },
     {
-      "id": "julienkay/tiny-random-LlamaForCausalLM-GGUF",
+      "id": "doji-tech/tiny-random-LlamaForCausalLM-GGUF",
       "revision": "195013235d791d72fdf4f87400381a16472e082b"
     },
     {
-      "id": "julienkay/tiny-random-Phi3ForCausalLM-GGUF",
+      "id": "doji-tech/tiny-random-Phi3ForCausalLM-GGUF",
       "revision": "6487eaf8401e26e603a844fa63ef6f433b7d205b"
     },
     {
-      "id": "julienkay/tiny-random-Qwen3ForCausalLM-GGUF",
+      "id": "doji-tech/tiny-random-Qwen3ForCausalLM-GGUF",
       "revision": "5a6d4cd141db11f0b6ea6533c397fb6ed407e6ce"
     },
     {
@@ -38,23 +38,23 @@
       "revision": "0cbc9d38933b5da28b336157906c55ca9155c771"
     },
     {
-      "id": "julienkay/tiny-random-Qwen2ForCausalLM-GGUF",
+      "id": "doji-tech/tiny-random-Qwen2ForCausalLM-GGUF",
       "revision": "7c13eefa304c6608d7639fa1a910e70c348fcbda"
     },
     {
-      "id": "julienkay/tiny-random-Phi3ForCausalLM-LongRoPE-GGUF",
+      "id": "doji-tech/tiny-random-Phi3ForCausalLM-LongRoPE-GGUF",
       "revision": "daecaa0f03e459e4a522d9192c9944ece463643a"
     },
     {
-      "id": "julienkay/tiny-random-LlamaForCausalLM-LinearRoPE-GGUF",
+      "id": "doji-tech/tiny-random-LlamaForCausalLM-LinearRoPE-GGUF",
       "revision": "d337a1dbcf62d150430db6fb4f4687a06758d152"
     },
     {
-      "id": "julienkay/tiny-random-Qwen2ForCausalLM-YaRN-GGUF",
+      "id": "doji-tech/tiny-random-Qwen2ForCausalLM-YaRN-GGUF",
       "revision": "fdf5b0ae6c4806179416d570d8997662123b0758"
     },
     {
-      "id": "julienkay/tiny-random-LlamaForCausalLM-Wide-GGUF",
+      "id": "doji-tech/tiny-random-LlamaForCausalLM-Wide-GGUF",
       "revision": "05ad49c4c1e5321616f076d9a174b99bbc8f79d6"
     }
   ]
