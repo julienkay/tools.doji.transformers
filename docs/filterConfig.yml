@@ -1,0 +1,11 @@
+apiRules:
+- include: # The namespaces to generate
+    uidRegex: ^Doji\.AI\.Transformers
+    type: Namespace
+- include:
+    uidRegex: ^Global
+    type: Namespace
+- exclude:
+    uidRegex: ^Doji\.AI\.Transformers\.Editor
+- exclude:
+    uidRegex: ^Doji\.AI\.Transformers\.Samples
