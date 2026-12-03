@@ -87,6 +87,24 @@ Rules that matter:
 - To change a setting the model sets, set it to a value other than the default, or clone `model.GenerationConfig` and change it there (as the sample does).
 - `Pacing` (`GenerationPacing`) limits the main-thread time per frame for GPU generation: `MaxMillisecondsPerFrame` (4 by default) and `SpreadStepsOverFrames`. Only `GenerateAsync` reads it, and only on the GPU backend.
 
+## Reuse the cache between turns
+
+Pass a cache to `Generate` or `GenerateAsync` to keep it between calls. The cache holds the keys and values of the tokens it has seen. If the next prompt starts with them, only the new tokens are run:
+
+```csharp
+using Cache cache = model.CreateStaticCache(4096);
+int[] first = model.Generate(promptIds, config, cache: cache);
+
+// The next prompt: the whole first sequence, then the new user turn.
+int[] next = first.Concat(newTurnIds).ToArray();
+int[] second = model.Generate(next, config, cache: cache);
+```
+
+- The cache keeps its memory until you dispose it. Create it for the longest conversation you run.
+- A `StaticCache` can drop the tokens after the common start, so a prompt that changes an earlier turn reuses the start. A `DynamicCache` and a cache of a model with linear attention layers (Qwen3.5) reuse only a prompt that extends all of its tokens. Otherwise they are cleared and the prompt runs in full.
+- The start has to match token for token. A chat template that rewrites earlier turns (for example, removing the thinking of earlier replies) makes the match stop early, so re-check which tokens the template keeps.
+- A `StaticCache` must have at least `max_length - 1` positions for the generation, or `Generate` throws `ArgumentException`.
+
 ## Speed settings
 
 These are the settings with an effect on speed and memory. The rest of the path is fixed.

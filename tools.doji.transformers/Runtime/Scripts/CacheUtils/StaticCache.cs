@@ -72,12 +72,28 @@ namespace Doji.AI.Transformers {
         internal override void Advance(int newTokens) => _length += newTokens;
 
         /// <summary>
+        /// Moves the length back, so the positions after it are written again. Only a cache without linear attention
+        /// states can do it: their states hold all earlier tokens.
+        /// </summary>
+        internal override bool TryCrop(int length) {
+            if (length == _length) {
+                return true;
+            }
+            if (length < 0 || length > _length || Array.IndexOf(_linear, true) >= 0) {
+                return false;
+            }
+            _length = length;
+            return true;
+        }
+
+        /// <summary>
         /// Empties the cache, as <c>reset</c> in transformers. The next run makes the tensors again.
         /// </summary>
         public override void Clear() {
             Dispose();
             FillStates();
             _length = 0;
+            Tokens.Clear();
         }
     }
 }

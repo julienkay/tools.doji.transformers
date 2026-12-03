@@ -71,6 +71,7 @@ namespace Doji.AI.Transformers {
         public override void Clear() {
             Dispose();
             Fill();
+            Tokens.Clear();
         }
     }
 }

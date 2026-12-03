@@ -170,6 +170,42 @@ namespace Doji.AI.Transformers.Editor.Tests {
             Assert.That(sequence[_prompt.Length..], Is.EqualTo(_greedy));
         }
 
+        private Cache NewCache(bool isStatic) => isStatic ? _model.CreateStaticCache(256) : _model.CreateCache();
+
+        /// <summary>
+        /// A cache passed to <c>Generate</c> keeps the prompt and the reply. The next prompt starts with them, so it
+        /// runs only its new tokens, and gives the tokens of a generation without the cache.
+        /// </summary>
+        [Test]
+        public void Generation_ReusesTheCacheOfTheLastTurn([Values(false, true)] bool isStatic) {
+            if (isStatic && !_model.SupportsStaticCache) {
+                Assert.Ignore("The model has no static cache.");
+            }
+            using var cache = NewCache(isStatic);
+            var config = new GenerationConfig { MaxNewTokens = 4, EosTokenId = new[] { _eos } };
+            int[] first = _model.Generate(_prompt, config, cache: cache);
+            Assert.That(first[_prompt.Length..], Is.EqualTo(_greedy[..4]));
+
+            int[] next = first.Concat(_prompt[..3]).ToArray();
+            Assert.That(_model.Generate(next, config, cache: cache), Is.EqualTo(_model.Generate(next, config)));
+        }
+
+        /// <summary>
+        /// A cache whose tokens are not the start of the prompt gives the tokens of a generation without the cache.
+        /// </summary>
+        [Test]
+        public void Generation_ReplacesTheCacheOfAnotherPrompt([Values(false, true)] bool isStatic) {
+            if (isStatic && !_model.SupportsStaticCache) {
+                Assert.Ignore("The model has no static cache.");
+            }
+            using var cache = NewCache(isStatic);
+            var config = new GenerationConfig { MaxNewTokens = 4, EosTokenId = new[] { _eos } };
+            _model.Generate(_prompt, config, cache: cache);
+
+            int[] other = _prompt[1..];
+            Assert.That(_model.Generate(other, config, cache: cache), Is.EqualTo(_model.Generate(other, config)));
+        }
+
         /// <summary>
         /// A passed config without an end-of-sequence token stops at the model's, as transformers' <c>generate</c>.
         /// </summary>

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Unity.InferenceEngine;
 
 namespace Doji.AI.Transformers {
@@ -26,6 +27,20 @@ namespace Doji.AI.Transformers {
         /// float16.
         /// </summary>
         public DataType DataType { get; }
+
+        /// <summary>
+        /// The tokens whose keys and values the cache holds, in order. Generation reuses the cache for a prompt that
+        /// starts with them. When they are not known, the list is shorter than <see cref="GetSeqLength"/> and the
+        /// cache is not reused.
+        /// </summary>
+        internal List<int> Tokens { get; } = new List<int>();
+
+        /// <summary>
+        /// Drops the cached tokens after <paramref name="length"/>, if the cache can do it. A cache that cannot (a
+        /// <see cref="DynamicCache"/>, or one with linear attention states) returns false unless <paramref name="length"/>
+        /// is the current length.
+        /// </summary>
+        internal virtual bool TryCrop(int length) => length == GetSeqLength();
 
         private protected Cache(PretrainedConfig text, DataType dataType, int batchSize)
             : this(text.NumHiddenLayers, dataType, LinearLayers(text), ConvShape(text, batchSize), RecurrentShape(text, batchSize)) { }

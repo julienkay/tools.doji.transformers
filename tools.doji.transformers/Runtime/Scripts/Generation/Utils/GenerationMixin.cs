@@ -21,19 +21,25 @@ namespace Doji.AI.Transformers {
         /// (<see cref="Transformers.GenerationConfig.WithDefaultsFrom"/>).</param>
         /// <param name="streamer">Gets the prompt, then each new token, for example a <see cref="TextStreamer"/>.</param>
         /// <param name="random">The random numbers for sampling. Pass a seeded one for repeatable results.</param>
+        /// <param name="cancellationToken">Stops the generation between two steps.</param>
+        /// <param name="cache">A cache to keep between calls, from <see cref="CreateCache()"/> or
+        /// <see cref="CreateStaticCache"/>. Its tokens are the start of <paramref name="inputIds"/> when it was used
+        /// before; their keys and values are not computed again, only the rest of the prompt. After the call, it holds
+        /// the prompt and the new tokens, except the last one. Null makes a new cache for the call.</param>
         /// <returns>The prompt followed by the new tokens.</returns>
         public Task<int[]> GenerateAsync(IReadOnlyList<int> inputIds, GenerationConfig generationConfig = null, BaseStreamer streamer = null,
-            Random random = null, CancellationToken cancellationToken = default) {
-            return GenerateAsync(inputIds, generationConfig, streamer, random, false, cancellationToken);
+            Random random = null, CancellationToken cancellationToken = default, Cache cache = null) {
+            return GenerateAsync(inputIds, generationConfig, streamer, random, false, cancellationToken, cache);
         }
 
-        /// <inheritdoc cref="GenerateAsync(IReadOnlyList{int}, GenerationConfig, BaseStreamer, Random, CancellationToken)"/>
-        public int[] Generate(IReadOnlyList<int> inputIds, GenerationConfig generationConfig = null, BaseStreamer streamer = null, Random random = null) {
-            return SyncTask.Run(GenerateAsync(inputIds, generationConfig, streamer, random, true, default));
+        /// <inheritdoc cref="GenerateAsync(IReadOnlyList{int}, GenerationConfig, BaseStreamer, Random, CancellationToken, Cache)"/>
+        public int[] Generate(IReadOnlyList<int> inputIds, GenerationConfig generationConfig = null, BaseStreamer streamer = null, Random random = null,
+            Cache cache = null) {
+            return SyncTask.Run(GenerateAsync(inputIds, generationConfig, streamer, random, true, default, cache));
         }
 
         private async Task<int[]> GenerateAsync(IReadOnlyList<int> inputIds, GenerationConfig generationConfig, BaseStreamer streamer,
-            Random random, bool sync, CancellationToken cancellationToken) {
+            Random random, bool sync, CancellationToken cancellationToken, Cache userCache) {
             if (inputIds == null || inputIds.Count == 0) {
                 throw new ArgumentException("The prompt has no tokens.", nameof(inputIds));
             }
@@ -48,12 +54,16 @@ namespace Doji.AI.Transformers {
             LogitsProcessorList processors = GetLogitsProcessor(config, ids.Count);
             StoppingCriteriaList stoppingCriteria = GetStoppingCriteria(config, maxLength);
 
+            if (userCache is StaticCache fixedCache && fixedCache.MaxCacheLen < maxLength - 1) {
+                throw new ArgumentException($"The static cache has {fixedCache.MaxCacheLen} positions, fewer than the {maxLength - 1} that this generation needs. Create a larger cache.", nameof(userCache));
+            }
             streamer?.Put(inputIds);
             if (_worker.backendType == BackendType.GPUCompute && config.UseCache) {
-                return await GenerateOnGpuAsync(ids, maxLength, config, stoppingCriteria, streamer, random, sync, cancellationToken);
+                return await GenerateOnGpuAsync(ids, maxLength, config, stoppingCriteria, streamer, random, sync, cancellationToken, userCache);
             }
-            var cache = CreateCache(config, maxLength);
+            var cache = userCache ?? CreateCache(config, maxLength);
             try {
+                ReusePrefix(cache, ids);
                 while (ids.Count < maxLength) {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (!config.UseCache || RecomputesCache(ids.Count, cache.GetSeqLength())) {
@@ -70,11 +80,67 @@ namespace Doji.AI.Transformers {
                         break;
                     }
                 }
+            } catch {
+                userCache?.Clear();
+                throw;
             } finally {
-                cache.Dispose();
+                if (userCache == null) {
+                    cache.Dispose();
+                } else {
+                    KeepTokens(userCache, ids);
+                }
                 streamer?.End();
             }
             return ids.ToArray();
+        }
+
+        /// <summary>
+        /// Keeps the first tokens of <paramref name="cache"/> that are also the start of <paramref name="ids"/>, and
+        /// drops the rest. It leaves at least one token of <paramref name="ids"/> to run, so that the logits of the last
+        /// token exist. A cache that cannot drop tokens (see <see cref="Cache.TryCrop"/>) is cleared instead.
+        /// </summary>
+        /// <returns>The number of tokens of <paramref name="ids"/> that the cache already holds.</returns>
+        private static int ReusePrefix(Cache cache, IReadOnlyList<int> ids) {
+            int length = cache.GetSeqLength();
+            if (length == 0) {
+                cache.Tokens.Clear();
+                return 0;
+            }
+            if (cache.Tokens.Count != length) {
+                // The tokens are not known, as after Forward: the keys and values cannot be matched to a prompt.
+                cache.Clear();
+                return 0;
+            }
+            int common = 0;
+            int limit = Math.Min(length, ids.Count - 1);
+            while (common < limit && cache.Tokens[common] == ids[common]) {
+                common++;
+            }
+            if (common < length) {
+                if (!cache.TryCrop(common)) {
+                    cache.Clear();
+                    return 0;
+                }
+                cache.Tokens.RemoveRange(common, length - common);
+            }
+            return common;
+        }
+
+        /// <summary>
+        /// After a generation, records which tokens the cache holds: the first ones of <paramref name="ids"/>. Steps that
+        /// ran past the last token (a stopping criterion ends the generation between steps) are dropped.
+        /// </summary>
+        private static void KeepTokens(Cache cache, IReadOnlyList<int> ids) {
+            int length = cache.GetSeqLength();
+            if (length > ids.Count) {
+                if (!cache.TryCrop(ids.Count)) {
+                    cache.Clear();
+                    return;
+                }
+                length = ids.Count;
+            }
+            cache.Tokens.Clear();
+            cache.Tokens.AddRange(ids.Take(length));
         }
 
         /// <summary>
@@ -134,9 +200,9 @@ namespace Doji.AI.Transformers {
         /// are scheduled per frame. When a stopping criterion is met, the steps already scheduled are thrown away.
         /// </summary>
         private async Task<int[]> GenerateOnGpuAsync(List<int> ids, int maxLength, GenerationConfig config, StoppingCriteriaList stoppingCriteria,
-            BaseStreamer streamer, Random random, bool sync, CancellationToken cancellationToken) {
+            BaseStreamer streamer, Random random, bool sync, CancellationToken cancellationToken, Cache userCache) {
             int maxNewTokens = maxLength - ids.Count;
-            var cache = CreateCache(config, maxLength);
+            var cache = userCache ?? CreateCache(config, maxLength);
             var pending = new Queue<(Task<int> token, int frame)>();
             System.Collections.IEnumerator step = null;
             try {
@@ -144,7 +210,8 @@ namespace Doji.AI.Transformers {
                     return ids.ToArray();
                 }
                 cancellationToken.ThrowIfCancellationRequested();
-                var logits = await PrefillAsync(ids, cache, config.PrefillChunkSize, sync);
+                int reused = ReusePrefix(cache, ids);
+                var logits = await PrefillAsync(ids.GetRange(reused, ids.Count - reused), cache, config.PrefillChunkSize, sync);
                 var settings = new GpuSampler.Key(config);
                 int vocabSize = logits.shape[-1];
                 if (_sampler == null || !_sampler.Settings.Equals(settings) || _sampler.VocabSize != vocabSize) {
@@ -244,10 +311,17 @@ namespace Doji.AI.Transformers {
                         pacer.EndFrame(UnityEngine.Time.unscaledDeltaTime, latency, limited: steps == stepsPerFrame);
                     }
                 }
+            } catch {
+                userCache?.Clear();
+                throw;
             } finally {
                 // A step still spread over frames: its inputs are freed, and the cache is thrown away.
                 (step as IDisposable)?.Dispose();
-                cache.Dispose();
+                if (userCache == null) {
+                    cache.Dispose();
+                } else {
+                    KeepTokens(userCache, ids);
+                }
                 streamer?.End();
             }
         }
