@@ -65,9 +65,10 @@ namespace Doji.AI.Transformers {
         internal const string CachePositionInput = "cache_position";
 
         /// <summary>
-        /// Whether the model runs with a <see cref="StaticCache"/>: the models of <c>FromGguf</c> do. A model from an
-        /// ONNX export or a <c>.sentis</c> file appends the keys and values to the cache in its graph, so it needs a
-        /// <see cref="DynamicCache"/>.
+        /// Whether the model runs with a <see cref="StaticCache"/>. The models of <c>FromGguf</c> do. An ONNX export or a
+        /// <c>.sentis</c> file does too when its graph has the causal mask that <see cref="ExportedAttention"/>
+        /// recognizes, as the export in the EditMode tests does. Otherwise it appends the keys and values to the
+        /// cache in its graph and needs a <see cref="DynamicCache"/>.
         /// </summary>
         public bool SupportsStaticCache => _cachePosition >= 0;
 

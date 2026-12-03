@@ -1,4 +1,6 @@
 - name: Transformers
   href: ../index.md
+- name: Loading and generating
+  href: loading-and-generating.md
 - name: Performance
   href: performance.md
