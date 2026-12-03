@@ -22,7 +22,7 @@
   "samples": [
     {
       "displayName": "Text Generation Sample",
-      "description": "A chat with a small language model: SmolLM2-360M-Instruct or SmolLM2-135M-Instruct, and SmolLM2-1.7B-Instruct or Phi-3-mini as options. AI Model Hub downloads the models after the import.",
+      "description": "Chat with SmolLM2, Phi-3, Qwen, Llama, or MiniCPM5. Choose a model in Play Mode to set it up and load it.",
       "path": "Samples~/01-TextGenerationSample"
     }
   ]

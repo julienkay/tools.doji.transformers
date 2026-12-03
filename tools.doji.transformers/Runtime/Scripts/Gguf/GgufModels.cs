@@ -25,7 +25,7 @@ namespace Doji.AI.Transformers {
                     using var model = Qwen3_5Gguf.Build(file, config);
                     return new Qwen3_5ForCausalLM(model, config, GenerationConfig(file), backend);
                 }
-                case LlamaGguf.Llama or LlamaGguf.Qwen2 or LlamaGguf.Qwen3 or LlamaGguf.Phi3: {
+                case LlamaGguf.Llama or LlamaGguf.Qwen2 or LlamaGguf.Qwen3 or LlamaGguf.Phi3 or LlamaGguf.MiniCPM5Moe: {
                     var config = LlamaGguf.Config(file);
                     using var model = LlamaGguf.Build(file, config);
                     return LlamaGguf.Create(file, model, config, GenerationConfig(file), backend);
@@ -46,6 +46,14 @@ namespace Doji.AI.Transformers {
             }
             if (file.TryGetValue("tokenizer.ggml.eos_token_id", out int eos)) {
                 config.EosTokenId = new[] { eos };
+                // OpenBMB's generation config also stops on the end of a chat turn. The GGUF stores </s> as EOS.
+                if (file.Architecture == MiniCPM5MoeGguf.Architecture &&
+                    file.TryGetValue("tokenizer.ggml.tokens", out string[] tokens)) {
+                    int endOfTurn = Array.IndexOf(tokens, "<|im_end|>");
+                    if (endOfTurn >= 0 && endOfTurn != eos) {
+                        config.EosTokenId = new[] { eos, endOfTurn };
+                    }
+                }
             }
             if (file.TryGetValue("tokenizer.ggml.padding_token_id", out int pad)) {
                 config.PadTokenId = pad;

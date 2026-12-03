@@ -35,7 +35,7 @@ var streamer = new TextStreamer(tokenizer, text => Debug.Log(text), skipPrompt: 
 await model.GenerateAsync(inputIds, new GenerationConfig { MaxNewTokens = 64 }, streamer);
 ```
 
-[AI Model Hub](https://github.com/julienkay/tools.doji.model-hub) downloads the model from the Hugging Face Hub the first time. To try it in a scene, import the **Text Generation Sample** from the Package Manager.
+[AI Model Hub](https://github.com/julienkay/tools.doji.model-hub) downloads the model from the Hugging Face Hub the first time. To try it in a scene, import the **Text Generation Sample** from the Package Manager. Importing the sample adds its model list to the project’s AI Model Hub dependencies. You can dismiss Model Hub’s setup prompt and choose a model in Play Mode to set up just that model. To add your own model, put a local GGUF path or a repository from your project’s AI Model Hub manifest in the scene’s **Models** list.
 
 ## GGUF files
 
@@ -45,7 +45,7 @@ var model = await AutoModelForCausalLM.FromPretrainedAsync(repo, ggufFile: file)
 var tokenizer = await AutoTokenizer.FromPretrainedAsync(repo, ggufFile: file);
 ```
 
-GGUF files of Llama, Qwen2, Qwen3, Qwen3.5 and Phi-3 load as they are. Quantized weights stay quantized on the GPU, and the tokenizer and chat template come from the same file. `CacheImplementation = "static"` keeps decoding fast in long contexts, as `cache_implementation` does in transformers.
+GGUF files of Llama, Qwen2, Qwen3, Qwen3.5, Phi-3 and MiniCPM5 MoE load as they are. Quantized weights stay quantized on the GPU, and the tokenizer and chat template come from the same file. `CacheImplementation = "static"` keeps decoding fast in long contexts, as `cache_implementation` does in transformers.
 
 [Diffusers](https://github.com/julienkay/tools.doji.diffusers) encodes its prompts with the text encoders and tokenizers of this package.
 

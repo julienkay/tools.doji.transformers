@@ -187,6 +187,8 @@ MonoBehaviour:
     SizeGB: 1.32
   - Id: bartowski/Phi-3.5-mini-instruct-GGUF/Phi-3.5-mini-instruct-Q8_0.gguf
     SizeGB: 4.06
+  - Id: bartowski/MiniCPM5-15B-A2.5B-GGUF/MiniCPM5-15B-A2.5B-Q3_K_S.gguf
+    SizeGB: 7
   MaxNewTokens: 256
   DoSample: 1
   Temperature: 0.2

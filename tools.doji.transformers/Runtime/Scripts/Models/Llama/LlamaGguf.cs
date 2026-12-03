@@ -32,9 +32,9 @@ namespace Doji.AI.Transformers {
     /// </remarks>
     public static class LlamaGguf {
 
-        internal const string Llama = "llama", Qwen2 = "qwen2", Qwen3 = "qwen3", Phi3 = "phi3", Qwen3VL = "qwen3vl";
+        internal const string Llama = "llama", Qwen2 = "qwen2", Qwen3 = "qwen3", Phi3 = "phi3", Qwen3VL = "qwen3vl", MiniCPM5Moe = MiniCPM5MoeGguf.Architecture;
 
-        internal static readonly string[] Architectures = { Llama, Qwen2, Qwen3, Phi3 };
+        internal static readonly string[] Architectures = { Llama, Qwen2, Qwen3, Phi3, MiniCPM5Moe };
 
         /// <summary>
         /// The config of the model class of transformers for the architecture of <paramref name="file"/>.
@@ -64,6 +64,7 @@ namespace Doji.AI.Transformers {
             Qwen2 => "Qwen2ForCausalLM",
             Qwen3 => "Qwen3ForCausalLM",
             Phi3 => "Phi3ForCausalLM",
+            MiniCPM5Moe => nameof(MiniCPM5MoeForCausalLM),
             Qwen3VL => "Qwen3VLForConditionalGeneration",
             _ => throw new NotSupportedException($"GGUF files of architecture '{arch}' are not supported here."),
         };
@@ -75,6 +76,7 @@ namespace Doji.AI.Transformers {
                 Qwen2 => new Qwen2ForCausalLM(model, config, generationConfig, backend),
                 Qwen3 => new Qwen3ForCausalLM(model, config, generationConfig, backend),
                 Phi3 => new Phi3ForCausalLM(model, config, generationConfig, backend),
+                MiniCPM5Moe => new MiniCPM5MoeForCausalLM(model, config, generationConfig, backend),
                 _ => throw new NotSupportedException(file.Architecture),
             };
         }
@@ -166,6 +168,7 @@ namespace Doji.AI.Transformers {
             int headDim = config.HeadDim.Value;
             int ropeDim = file.GetValue($"{arch}.rope.dimension_count", headDim);
             bool pairs = arch == Llama;
+            var miniCPM = arch == MiniCPM5Moe ? new MiniCPM5MoeGguf(w) : null;
             bool longRope = file.ContainsTensor("rope_factors_long.weight");
             if (longRope && !file.ContainsTensor("rope_factors_short.weight")) {
                 throw new NotSupportedException($"{file.Path} has rope_factors_long but no rope_factors_short.");
@@ -279,11 +282,19 @@ namespace Doji.AI.Transformers {
                 }
                 // Grouped-query attention: query head h reads key/value head h / (heads / kvHeads).
                 var attention = Attention.ScaledDotProductAttention(q, keys, values, mask, 1f / MathF.Sqrt(headDim));
-                x = Linear(attention.Transpose(1, 2).Reshape(new[] { 1, -1, qSize }), p + "attn_output");
+                attention = attention.Transpose(1, 2).Reshape(new[] { 1, -1, qSize });
+                if (miniCPM != null) {
+                    attention *= F.Sigmoid(Linear(x, p + "attn_gate"));
+                }
+                x = Linear(attention, p + "attn_output");
                 hiddenStates = residual + x;
 
                 residual = hiddenStates;
                 x = F.RMSNorm(hiddenStates, w.Weight(p + "ffn_norm.weight"), eps);
+                if (miniCPM != null && miniCPM.HasRoutedExperts(i)) {
+                    hiddenStates = residual + miniCPM.FeedForward(w, x, p, hidden);
+                    continue;
+                }
                 FunctionalTensor gate, up;
                 if (w.Has(p + "ffn_gate.weight")) {
                     (gate, up) = (w.MatMul(x, p + "ffn_gate.weight"), w.MatMul(x, p + "ffn_up.weight"));

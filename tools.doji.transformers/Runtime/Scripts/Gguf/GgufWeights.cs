@@ -52,6 +52,20 @@ namespace Doji.AI.Transformers {
             return F.MatMul(x, Add(name, true, null));
         }
 
+        internal FunctionalTensor ExpertMatMul(FunctionalTensor x, FunctionalTensor indices, string name, int experts, int routes) {
+            var shape = Shape(name);
+            if (shape.Length != 3 || shape[0] != experts) {
+                throw new System.ArgumentException($"{name} must have shape (experts, output, input).");
+            }
+            var tensor = File.GetTensor(name);
+            if (TryPacked(tensor, out var weight, out var format, rank: 3)) {
+                return BlockQuant.ExpertMatMul(x, weight, indices, format, shape[2], shape[1], experts);
+            }
+            var selected = Weight(name).IndexSelect(0, indices.Reshape(new[] { -1 }))
+                .Reshape(new[] { -1, routes, shape[1], shape[2] }).Transpose(-1, -2);
+            return F.MatMul(x.Unsqueeze(-2), selected).Reshape(new[] { -1, routes, shape[1] });
+        }
+
         /// <summary>The rows <paramref name="ids"/> of the embedding table <paramref name="name"/>.</summary>
         public FunctionalTensor Embedding(string name, FunctionalTensor ids) {
             var tensor = File.GetTensor(name);
@@ -106,13 +120,13 @@ namespace Doji.AI.Transformers {
             }
         }
 
-        private bool TryPacked(GgufTensorInfo tensor, out FunctionalTensor weight, out BlockQuantFormat format) {
+        private bool TryPacked(GgufTensorInfo tensor, out FunctionalTensor weight, out BlockQuantFormat format, int rank = 2) {
             weight = null;
             if (!TryFormat(tensor.Type, out format) || !BlockQuant.Fits(format, (int)tensor.Columns)) {
                 // Rounded to float16, which the layers read without a cast of the whole weight to float32.
                 format = BlockQuantFormat.F16;
             }
-            if (tensor.Dimensions.Length != 2 || tensor.Type == GgufType.F32 || !GgufConvert.IsSupported(tensor.Type) ||
+            if (tensor.Dimensions.Length != rank || tensor.Type == GgufType.F32 || !GgufConvert.IsSupported(tensor.Type) ||
                 !BlockQuant.Fits(format, (int)tensor.Columns)) {
                 format = default;
                 return false;

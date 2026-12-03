@@ -47,6 +47,10 @@ namespace Doji.AI.Transformers {
                 PreTokenizer = Sequence(Split(@"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+"), ByteLevel()),
                 PostProcessor = ByteLevel(), Decoder = ByteLevel(), SubwordAffixes = true,
             },
+            ["minicpm5"] = () => new Parts {
+                PreTokenizer = Sequence(Split(@"\p{N}{1,3}"), Split(@"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}+| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+"), ByteLevel(trimOffsets: true)),
+                Decoder = ByteLevel(useRegex: true, trimOffsets: true), IgnoreMerges = true,
+            },
             // Llama 3, 3.1, 3.2 and 3.3: groups of up to three digits, and whole words of the vocabulary before the merges.
             ["llama-bpe"] = () => new Parts {
                 PreTokenizer = Sequence(Split(@"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+"), ByteLevel(trimOffsets: true)),

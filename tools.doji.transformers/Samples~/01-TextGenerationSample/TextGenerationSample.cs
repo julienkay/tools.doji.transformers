@@ -9,8 +9,7 @@ using UnityEngine.UIElements;
 namespace Doji.AI.Transformers.Samples.TextGeneration {
 
     /// <summary>
-    /// A chat with a small language model. The models come through AI Model Hub: the
-    /// <c>TextGenerationModels</c> asset next to this script lists them, and Model Hub downloads them.
+    /// A chat with a language model selected from the scene's model list.
     /// The UI is a UI Toolkit document, <c>UI/TextGenerationSample.uxml</c>.
     /// </summary>
     [RequireComponent(typeof(UIDocument))]
@@ -39,22 +38,9 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
         }
 
         /// <summary>
-        /// The models to choose from. Each must be listed in an AI Model Hub manifest. All but SmolLM2-360M and
-        /// SmolLM2-135M are optional there: turn them on in AI Model Hub to download them.
+        /// The models to choose from. Use local GGUF files or entries from the project's AI Model Hub manifest.
         /// </summary>
-        public ModelOption[] Models = {
-            new("julienkay/SmolLM2-360M-Instruct-sentis-float16", 0.82f),
-            new("julienkay/SmolLM2-1.7B-Instruct-sentis-float16", 3.62f),
-            new("julienkay/SmolLM2-135M-Instruct-sentis-float16", 0.33f),
-            new("julienkay/Phi-3-mini-4k-instruct-sentis-uint8", 3.82f),
-            new("julienkay/Phi-3-mini-4k-instruct-sentis-float16", 7.64f),
-            new("ggml-org/Qwen3.5-0.8B-GGUF/Qwen3.5-0.8B-Q8_0.gguf", 0.83f),
-            new("unsloth/Qwen3.5-0.8B-GGUF/Qwen3.5-0.8B-Q4_K_M.gguf", 0.53f),
-            new("Qwen/Qwen3-0.6B-GGUF/Qwen3-0.6B-Q8_0.gguf", 0.64f),
-            new("Qwen/Qwen2.5-0.5B-Instruct-GGUF/qwen2.5-0.5b-instruct-q8_0.gguf", 0.68f),
-            new("bartowski/Llama-3.2-1B-Instruct-GGUF/Llama-3.2-1B-Instruct-Q8_0.gguf", 1.32f),
-            new("bartowski/Phi-3.5-mini-instruct-GGUF/Phi-3.5-mini-instruct-Q8_0.gguf", 4.06f),
-        };
+        public ModelOption[] Models = Array.Empty<ModelOption>();
         public int MaxNewTokens = 256;
 
         /// <summary>
@@ -103,6 +89,7 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
             _modelName = root.Q<Label>("modelName");
             _modelFormat = root.Q<Label>("modelFormat");
             _modelSize = root.Q<Label>("modelSize");
+            _modelName.text = "Choose a model";
             _modelMenu = root.Q("modelMenu");
             _modelList = root.Q<ScrollView>("modelList");
             _messageList = root.Q<ScrollView>("messages");
@@ -159,13 +146,9 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
             UpdateControls();
         }
 
-        private void Start() {
-            SelectModel(0);
-        }
-
         /// <summary>Loads the model at <paramref name="index"/> of <see cref="Models"/>, as a choice in the model list does.</summary>
         public void SelectModel(int index) {
-            if (index == _selected) {
+            if (index == _selected && (_loading || _model != null)) {
                 return;
             }
             var option = Models[index];
@@ -318,7 +301,7 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
                 Debug.LogException(e);
                 SetStatus(IsGguf(modelId) && GgufPath(modelId) is string path
                     ? $"Could not load {path}. See the Console."
-                    : $"Could not load {DisplayName(modelId)}. Check that AI Model Hub downloaded it, and see the Console.");
+                    : $"Could not load {DisplayName(modelId)}. Check its entry in your project’s AI Model Hub manifest and see the Console.");
             }
             _loading = false;
             UpdateControls();
@@ -507,8 +490,10 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
             UpdateEmpty();
             _emptyHint.text = _loading
                 ? "Loading the model..."
-                : _model != null ? $"{DisplayName(Models[_selected].Id)} runs on this device." : "";
-            _modelButton.SetEnabled(!_generating);
+                : _model != null ? $"{DisplayName(Models[_selected].Id)} runs on this device."
+                : Models.Length > 0 ? "Choose a model to start chatting."
+                : "Add a local GGUF path or an AI Model Hub repository to Models in the Inspector.";
+            _modelButton.SetEnabled(Models.Length > 0 && !_generating);
             _input.SetEnabled(_model != null && !_loading);
             _sendIcon.IconShape = _generating ? ChatIcon.Shape.Stop : ChatIcon.Shape.Send;
             _send.EnableInClassList("send-button--stop", _generating);
