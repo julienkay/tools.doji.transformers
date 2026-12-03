@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ### Added
 
 - `AutoModelForCausalLM.FromGguf` and `AutoTokenizer.FromGguf` load MiniCPM5 MoE GGUF files. Routed expert weights stay packed during inference.
+- The Text Generation sample shows a Thinking… status during reasoning and keeps the trace in a collapsed Reasoning foldout.
 
 ### Changed
 

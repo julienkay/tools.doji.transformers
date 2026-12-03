@@ -61,7 +61,10 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
 
         private PreTrainedModel _model;
         private PreTrainedTokenizerBase _tokenizer;
-        private readonly List<ChatMessage> _messages = new();
+        private const string ThinkOpen = "<think>";
+        private const string ThinkClose = "</think>";
+
+        private readonly List<object> _messages = new();
         private CancellationTokenSource _cancel = new();
         private int _selected = -1;
         private bool _loading, _generating;
@@ -326,22 +329,39 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
             _input.SelectRange(0, 0);
             _messages.Add(ChatMessage.User(text));
             AddUserMessage(text);
-            Label reply = AddAssistantMessage();
-            VisualElement message = reply.parent.parent;
+            var (message, thinking, thinkingText, reply) = AddAssistantMessage();
             _generating = true;
             UpdateControls();
 
             var cancel = _cancel;
             int chat = _chat;
             string replyText = "";
+            bool thinkingInPrompt = false;
+            var (reasoning, answer) = ("", "");
+
+            void RenderReply(bool streaming) {
+                var parts = SplitReply(replyText, thinkingInPrompt, streaming);
+                (reasoning, answer) = (parts.reasoning, parts.answer);
+                message.EnableInClassList("message--thinking", parts.isThinking);
+                thinking.EnableInClassList("hidden", reasoning.Length == 0);
+                thinkingText.text = reasoning;
+                reply.text = answer;
+                reply.EnableInClassList("hidden", answer.Length == 0);
+                if (reasoning.Length > 0 || answer.Length > 0) {
+                    message.RemoveFromClassList("message--pending");
+                }
+            }
+
             try {
                 string prompt = _tokenizer.ApplyChatTemplate(_messages, addGenerationPrompt: true);
+                // Some templates open the block in the prompt. The model generates the closing tag.
+                thinkingInPrompt = prompt.TrimEnd().EndsWith(ThinkOpen, StringComparison.Ordinal);
+                RenderReply(streaming: true);
                 int[] promptIds = _tokenizer.Encode(prompt, addSpecialTokens: false).InputIds.ToArray();
-                var streamer = new TextStreamer(_tokenizer, piece => {
+                var streamer = new ReplyStreamer(_tokenizer, piece => {
                     replyText += piece;
-                    message.RemoveFromClassList("message--pending");
-                    reply.text = replyText.Trim();
-                }, skipPrompt: true);
+                    RenderReply(streaming: true);
+                });
                 var config = _model.GenerationConfig.Clone();
                 config.MaxNewTokens = MaxNewTokens;
                 config.DoSample = DoSample;
@@ -359,15 +379,26 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
                 SetStatus("Stopped.");
             } catch (Exception e) {
                 Debug.LogException(e);
+                message.RemoveFromClassList("message--thinking");
                 message.RemoveFromClassList("message--pending");
                 message.AddToClassList("message--error");
+                reply.RemoveFromClassList("hidden");
                 reply.text = "Could not generate an answer. See the Console.";
                 SetStatus("");
             }
             if (chat == _chat) {
-                // Keep what the model wrote, also when it was stopped, so the chat goes on from there.
-                if (replyText.Trim().Length > 0) {
-                    _messages.Add(ChatMessage.Assistant(replyText.Trim()));
+                if (!message.ClassListContains("message--error")) {
+                    RenderReply(streaming: false);
+                }
+                // Pass the reasoning separately so the next chat template can decide whether to reuse it.
+                if (reasoning.Length > 0) {
+                    _messages.Add(new Dictionary<string, object> {
+                        ["role"] = "assistant",
+                        ["reasoning_content"] = reasoning,
+                        ["content"] = answer,
+                    });
+                } else if (answer.Length > 0) {
+                    _messages.Add(ChatMessage.Assistant(answer));
                 } else if (message.ClassListContains("message--pending")) {
                     message.RemoveFromHierarchy();
                 }
@@ -375,6 +406,66 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
             _generating = false;
             UpdateControls();
             _input.Focus();
+        }
+
+        private static (string reasoning, string answer, bool isThinking) SplitReply(string reply, bool thinkingInPrompt, bool streaming) {
+            var text = reply.TrimStart();
+            if (streaming && text.Length < ThinkOpen.Length && ThinkOpen.StartsWith(text, StringComparison.Ordinal)) {
+                return ("", "", thinkingInPrompt);
+            }
+            if (text.StartsWith(ThinkOpen, StringComparison.Ordinal)) {
+                text = text[ThinkOpen.Length..];
+            } else if (!thinkingInPrompt) {
+                return ("", text.TrimEnd(), false);
+            }
+
+            int close = text.IndexOf(ThinkClose, StringComparison.Ordinal);
+            if (close >= 0) {
+                return (text[..close].Trim(), text[(close + ThinkClose.Length)..].Trim(), false);
+            }
+
+            // A closing marker can span several streamed pieces. Keep its partial text out of the foldout.
+            int lastTag = text.LastIndexOf('<');
+            if (streaming && lastTag >= 0 && ThinkClose.StartsWith(text[lastTag..], StringComparison.Ordinal)) {
+                text = text[..lastTag];
+            }
+            return (text.Trim(), "", streaming);
+        }
+
+        // Keep thinking markers even when the tokenizer marks them special. TextStreamer still skips other special tokens.
+        private sealed class ReplyStreamer : TextStreamer {
+            private readonly Dictionary<int, string> _hiddenMarkers = new();
+            private readonly Action<string> _onText;
+            private bool _skipPrompt = true;
+
+            public ReplyStreamer(PreTrainedTokenizerBase tokenizer, Action<string> onText) : base(tokenizer, onText) {
+                _onText = onText;
+                foreach (string marker in new[] { ThinkOpen, ThinkClose }) {
+                    if (tokenizer.ConvertTokensToIds(marker) is int id &&
+                        tokenizer.ConvertIdsToTokens(id) == marker &&
+                        tokenizer.Decode(new[] { id }, skipSpecialTokens: true).Length == 0) {
+                        _hiddenMarkers[id] = marker;
+                    }
+                }
+            }
+
+            public override void Put(IReadOnlyList<int> tokenIds) {
+                if (_skipPrompt) {
+                    _skipPrompt = false;
+                    return;
+                }
+                if (_hiddenMarkers.Count == 0) {
+                    base.Put(tokenIds);
+                    return;
+                }
+                foreach (int id in tokenIds) {
+                    if (_hiddenMarkers.TryGetValue(id, out string marker)) {
+                        _onText(marker);
+                    } else {
+                        base.Put(new[] { id });
+                    }
+                }
+            }
         }
 
         /// <summary>
@@ -409,8 +500,8 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
             AddMessage(message);
         }
 
-        /// <summary>Adds an empty answer that shows a typing indicator until the first token, and returns its text.</summary>
-        private Label AddAssistantMessage() {
+        /// <summary>Adds an answer with a generation status and a collapsed reasoning foldout.</summary>
+        private (VisualElement message, Foldout thinking, Label thinkingText, Label reply) AddAssistantMessage() {
             var message = NewMessage("message--assistant", "message--pending");
             var avatar = new VisualElement();
             avatar.AddToClassList("message__avatar");
@@ -440,11 +531,20 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
                 phase++;
             }).Every(300);
             body.Add(typing);
-            var text = NewText("");
-            body.Add(text);
+            var thinkingStatus = new Label("Thinking…");
+            thinkingStatus.AddToClassList("message__thinking-status");
+            body.Add(thinkingStatus);
+            var thinking = new Foldout { text = "Reasoning", value = false };
+            thinking.AddToClassList("message__thinking");
+            thinking.AddToClassList("hidden");
+            var thinkingText = NewText("");
+            thinking.Add(thinkingText);
+            body.Add(thinking);
+            var reply = NewText("");
+            body.Add(reply);
             message.Add(body);
             AddMessage(message);
-            return text;
+            return (message, thinking, thinkingText, reply);
         }
 
         private static VisualElement NewMessage(params string[] classes) {

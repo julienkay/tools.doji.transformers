@@ -470,6 +470,32 @@
     color: var(--text);
 }
 
+.message__thinking-status {
+    display: none;
+    margin: 0 0 4px 0;
+    padding: 0;
+    color: var(--text-muted);
+}
+
+.message--thinking .message__thinking-status {
+    display: flex;
+}
+
+.message--thinking .typing {
+    display: none;
+}
+
+.message__thinking {
+    margin: 0 0 6px 0;
+}
+
+.message__thinking .unity-toggle__text,
+.message__thinking .message__text {
+    color: var(--text-muted);
+}
+
+.message__thinking.hidden,
+.message__text.hidden,
 .message--pending .message__text {
     display: none;
 }
