@@ -306,6 +306,7 @@ namespace Doji.AI.Transformers.Editor {
             }
 
             using var operation = new CancellationTokenSource();
+            using var reloadGuard = new AssemblyReloadGuard();
             _operation = operation;
             var cancellationToken = operation.Token;
             ReleaseModel();
@@ -374,6 +375,7 @@ namespace Doji.AI.Transformers.Editor {
 
         private async Task Generate(string text) {
             using var operation = new CancellationTokenSource();
+            using var reloadGuard = new AssemblyReloadGuard();
             _operation = operation;
             _prompt.value = "";
             _empty.AddToClassList("tg-hidden");
@@ -648,6 +650,15 @@ namespace Doji.AI.Transformers.Editor {
             } else {
                 ReleaseModel();
             }
+        }
+
+        private sealed class AssemblyReloadGuard : IDisposable {
+            public AssemblyReloadGuard() {
+                // Let the operation finish or cancel and dispose its native resources before OnDisable runs.
+                EditorApplication.LockReloadAssemblies();
+            }
+
+            public void Dispose() => EditorApplication.UnlockReloadAssemblies();
         }
 
         internal static Task NextEditorUpdate(CancellationToken cancellationToken) {

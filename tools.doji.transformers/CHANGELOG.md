@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 - The Text Generation Editor window loads GGUF weights synchronously by default. Set `YieldDuringGgufLoad` to `true` to yield between weight uploads.
 - Closing the Text Generation Editor window cancels active work and releases the model, worker, and cache when that work finishes.
+- The Text Generation Editor window defers assembly reloads until ongoing loads and generation have finished or canceled and cleaned up.
 
 ## [0.2.0] - 2026-12-02
 
