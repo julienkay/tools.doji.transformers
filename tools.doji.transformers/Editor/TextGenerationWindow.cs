@@ -17,6 +17,7 @@ namespace Doji.AI.Transformers.Editor {
 
         private const string Stylesheet = "Packages/tools.doji.transformers/Editor/TextGenerationWindow.uss";
         private const string ChooseModelText = "Choose a model";
+        private const float MemoryDockMinWidth = 780;
 
         private readonly List<object> _messages = new();
         private PreTrainedModel _model;
@@ -26,8 +27,8 @@ namespace Doji.AI.Transformers.Editor {
 
         private readonly HashSet<ComputeBuffer> _cacheBuffers = new();
         private long _weightBytes, _cacheBytes, _cachePeakBytes;
-        private VisualElement _memory, _weightSegment, _cacheSegment;
-        private Label _memoryTotal, _memoryWeights, _memoryCache;
+        private VisualElement _memory, _weightSegment, _cacheSegment, _memoryPeakRow;
+        private Label _memoryTotal, _memoryWeights, _memoryCache, _memoryPeakTitle, _memoryPeak;
 
         private ScrollView _transcript;
         private VisualElement _empty;
@@ -85,7 +86,13 @@ namespace Doji.AI.Transformers.Editor {
             context.Add(_chooseModel);
             context.Add(_maxTokens);
             _workspace.Add(context);
-            _workspace.Add(CreateMemoryReadout());
+            var body = Group("tg-body");
+            body.RegisterCallback<GeometryChangedEvent>(evt =>
+                body.EnableInClassList("tg-body--wide", evt.newRect.width >= MemoryDockMinWidth));
+            _workspace.Add(body);
+            var chat = Group("tg-chat");
+            body.Add(chat);
+            body.Add(CreateMemoryReadout());
             RefreshMemoryReadout();
 
             _transcript = new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
@@ -100,7 +107,7 @@ namespace Doji.AI.Transformers.Editor {
             _empty.Add(Text("Start a conversation", "tg-empty-title"));
             _empty.Add(Text("Choose a local GGUF file or a model from AI Model Hub.", "tg-muted"));
             thread.Add(_empty);
-            _workspace.Add(thread);
+            chat.Add(thread);
 
             var footer = Group("tg-footer");
             var composer = Group("tg-composer");
@@ -121,7 +128,7 @@ namespace Doji.AI.Transformers.Editor {
 
             _status = Text("", "tg-status");
             footer.Add(_status);
-            _workspace.Add(footer);
+            chat.Add(footer);
             UpdateControls();
         }
 
@@ -505,26 +512,46 @@ namespace Doji.AI.Transformers.Editor {
         private VisualElement CreateMemoryReadout() {
             _memory = Group("tg-memory");
             _memory.tooltip = "Allocated GPU buffer bytes for model weights and attention cache.";
-            var header = Group("tg-memory-row");
+            var header = Group("tg-memory-header");
             header.Add(Text("GPU memory", "tg-memory-title"));
             _memoryTotal = Text("", "tg-memory-total");
             header.Add(_memoryTotal);
             _memory.Add(header);
 
             var bar = Group("tg-memory-bar");
+            bar.tooltip = "Share of the displayed GPU buffers used by weights and KV cache.";
             _weightSegment = Group("tg-memory-weights-segment");
             _cacheSegment = Group("tg-memory-cache-segment");
             bar.Add(_weightSegment);
             bar.Add(_cacheSegment);
             _memory.Add(bar);
 
-            var legend = Group("tg-memory-row");
-            _memoryWeights = Text("", "tg-memory-weights");
-            _memoryCache = Text("", "tg-memory-cache");
-            legend.Add(_memoryWeights);
-            legend.Add(_memoryCache);
+            var legend = Group("tg-memory-legend");
+            legend.Add(MemoryRow(Text("Weights", "tg-memory-label"), out _memoryWeights, "tg-memory-weights-segment"));
+            var cacheRow = MemoryRow(Text("KV cache", "tg-memory-label"), out _memoryCache, "tg-memory-cache-segment");
+            cacheRow.tooltip = "Live GPU buffers for keys, values and recurrent attention states.";
+            legend.Add(cacheRow);
             _memory.Add(legend);
+
+            _memoryPeakTitle = Text("Cache peak", "tg-memory-label");
+            _memoryPeakRow = MemoryRow(_memoryPeakTitle, out _memoryPeak);
+            _memoryPeakRow.AddToClassList("tg-memory-peak");
+            _memoryPeakRow.tooltip = "Largest observed cache allocation for one reply.";
+            _memory.Add(_memoryPeakRow);
             return _memory;
+        }
+
+        private static VisualElement MemoryRow(Label title, out Label value, string swatchClass = null) {
+            var row = Group("tg-memory-row");
+            if (swatchClass != null) {
+                var swatch = Group("tg-memory-swatch");
+                swatch.AddToClassList(swatchClass);
+                row.Add(swatch);
+            }
+            row.Add(title);
+            value = Text("", "tg-memory-value");
+            row.Add(value);
+            return row;
         }
 
         private void ObserveCache(Cache cache) {
@@ -565,16 +592,14 @@ namespace Doji.AI.Transformers.Editor {
 
             long live = _weightBytes + _cacheBytes;
             _memoryTotal.text = MemorySize(live);
-            _memoryWeights.text = $"Weights  {MemorySize(_weightBytes)}";
-            bool showPeak = _operation == null && _cachePeakBytes > 0;
-            _memoryCache.text = showPeak
-                ? $"Last cache peak  {MemorySize(_cachePeakBytes)}"
-                : $"KV cache  {MemorySize(_cacheBytes)}";
-            _memoryCache.tooltip = showPeak
-                ? "Largest observed cache allocation in the last reply. The cache has been released."
-                : "Live GPU buffers for keys, values and recurrent attention states.";
+            _memoryWeights.text = MemorySize(_weightBytes);
+            _memoryCache.text = MemorySize(_cacheBytes);
+            _memoryPeakRow.EnableInClassList("tg-hidden", _cachePeakBytes == 0);
+            _memoryPeakTitle.text = _operation == null ? "Last cache peak" : "Cache peak";
+            _memoryPeak.text = MemorySize(_cachePeakBytes);
             _weightSegment.style.flexGrow = live > 0 ? (float)_weightBytes / live : 0;
             _cacheSegment.style.flexGrow = live > 0 ? (float)_cacheBytes / live : 0;
+            _cacheSegment.EnableInClassList("tg-hidden", _cacheBytes == 0);
             _cacheSegment.style.minWidth = _cacheBytes > 0 ? 2 : 0;
         }
 
