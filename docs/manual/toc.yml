@@ -1,6 +1,10 @@
 - name: Transformers
   href: ../index.md
-- name: Loading and generating
+- name: Get started
   href: loading-and-generating.md
+- name: Loading models
+  href: loading-models.md
+- name: Generating text
+  href: generating-text.md
 - name: Performance
   href: performance.md
