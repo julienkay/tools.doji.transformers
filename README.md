@@ -37,6 +37,8 @@ await model.GenerateAsync(inputIds, new GenerationConfig { MaxNewTokens = 64 }, 
 
 [AI Model Hub](https://github.com/julienkay/tools.doji.model-hub) downloads the model from the Hugging Face Hub the first time. To try it in a scene, import the **Text Generation Sample** from the Package Manager. Importing the sample adds its model list to the project’s AI Model Hub dependencies. You can dismiss Model Hub’s setup prompt and choose a model in Play Mode to set up just that model. To add your own model, put a local GGUF path or a repository from your project’s AI Model Hub manifest in the scene’s **Models** list.
 
+Open **Window > AI > Text Generation** to chat in the Editor. Choose a local GGUF file or a model declared in your project’s AI Model Hub manifest.
+
 ## GGUF files
 
 ```csharp

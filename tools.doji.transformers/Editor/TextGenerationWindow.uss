@@ -1,0 +1,224 @@
+.tg {
+    --tg-bg: #15171c;
+    --tg-panel: #20232a;
+    --tg-field: #191c24;
+    --tg-line: #343946;
+    --tg-text: #e8ebf3;
+    --tg-muted: #a3aabc;
+    --tg-accent: #a7b2ff;
+    --tg-accent-text: #161a36;
+    flex-grow: 1;
+    background-color: var(--tg-bg);
+    color: var(--tg-text);
+}
+
+.tg--light {
+    --tg-bg: #f2f4f8;
+    --tg-panel: #ffffff;
+    --tg-field: #f7f8fb;
+    --tg-line: #cbd1de;
+    --tg-text: #202638;
+    --tg-muted: #535d75;
+    --tg-accent: #4357c5;
+    --tg-accent-text: #ffffff;
+}
+
+.tg-header, .tg-context, .tg-actions, .tg-identity, .tg-composer {
+    flex-direction: row;
+    align-items: center;
+}
+
+.tg-header {
+    padding: 14px 18px 12px 18px;
+    justify-content: space-between;
+    background-color: var(--tg-panel);
+}
+
+.tg-context {
+    padding: 0 18px 9px 18px;
+    justify-content: space-between;
+    border-bottom-width: 1px;
+    border-bottom-color: var(--tg-line);
+    background-color: var(--tg-panel);
+}
+
+.tg-mark {
+    margin: 0 8px 0 0;
+    padding: 4px 7px;
+    border-radius: 6px;
+    background-color: var(--tg-accent);
+    color: var(--tg-accent-text);
+    font-size: 15px;
+}
+
+.tg-title, .tg-empty-title {
+    color: var(--tg-text);
+    -unity-font-style: bold;
+    font-size: 17px;
+}
+
+.tg-model, .tg-muted, .tg-role, .tg-status, .tg-limit > .unity-base-field__label {
+    color: var(--tg-muted);
+}
+
+.tg-model {
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tg-limit {
+    flex-shrink: 0;
+    margin-left: 12px;
+}
+
+.tg-limit > .unity-base-field__label {
+    min-width: 0;
+    margin-right: 5px;
+}
+
+.tg-limit > .unity-base-field__input {
+    width: 52px;
+}
+
+.tg-control, .tg-send {
+    flex-shrink: 0;
+    min-height: 28px;
+    padding: 3px 9px;
+    margin-left: 7px;
+    border-radius: 6px;
+}
+
+.tg-control {
+    color: var(--tg-text);
+    background-color: var(--tg-field);
+    border-color: var(--tg-line);
+}
+
+.tg-control:hover {
+    border-color: var(--tg-accent);
+}
+
+.tg-send {
+    min-width: 62px;
+    background-color: var(--tg-accent);
+    border-color: var(--tg-accent);
+    color: var(--tg-accent-text);
+    -unity-font-style: bold;
+}
+
+.tg-send:hover {
+    opacity: 0.88;
+}
+
+.tg-thread, .tg-transcript {
+    flex-grow: 1;
+}
+
+.tg-transcript {
+    padding: 14px 18px 8px 18px;
+}
+
+.tg-empty {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    padding: 16px;
+    align-items: center;
+    justify-content: center;
+}
+
+.tg-empty-title {
+    margin-bottom: 6px;
+}
+
+.tg-empty .tg-muted {
+    white-space: normal;
+    -unity-text-align: upper-center;
+}
+
+.tg-message {
+    margin-bottom: 10px;
+    padding: 9px 12px;
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: var(--tg-line);
+    background-color: var(--tg-panel);
+}
+
+.tg-user {
+    margin-left: 28px;
+    border-right-width: 3px;
+    border-right-color: var(--tg-accent);
+}
+
+.tg-assistant {
+    margin-right: 28px;
+}
+
+.tg-role {
+    font-size: 11px;
+    margin-bottom: 4px;
+    -unity-font-style: bold;
+}
+
+.tg-message-text {
+    white-space: normal;
+    color: var(--tg-text);
+    font-size: 13px;
+}
+
+.tg-reasoning {
+    margin-bottom: 4px;
+}
+
+.tg-reasoning .tg-message-text,
+.tg-reasoning .unity-toggle__text {
+    color: var(--tg-muted);
+}
+
+.tg-footer {
+    padding: 9px 18px 7px 18px;
+    border-top-width: 1px;
+    border-top-color: var(--tg-line);
+    background-color: var(--tg-panel);
+}
+
+.tg-composer {
+    align-items: flex-end;
+}
+
+.tg-prompt {
+    flex-grow: 1;
+    min-width: 0;
+    margin: 0;
+}
+
+.tg-prompt .unity-base-text-field__input {
+    min-height: 42px;
+    max-height: 112px;
+    padding: 7px 9px;
+    background-color: var(--tg-field);
+    border-color: var(--tg-line);
+    border-radius: 6px;
+    color: var(--tg-text);
+    white-space: normal;
+}
+
+.tg-prompt .unity-base-text-field__input:focus {
+    border-color: var(--tg-accent);
+}
+
+.tg-status {
+    min-height: 15px;
+    margin-top: 5px;
+    font-size: 11px;
+    white-space: normal;
+}
+
+.tg-hidden {
+    display: none;
+}

@@ -1,0 +1,14 @@
+{
+    "name": "Doji.Transformers.Editor",
+    "rootNamespace": "Doji.AI.Transformers.Editor",
+    "references": [
+        "Doji.Transformers",
+        "Doji.ModelHub",
+        "Unity.InferenceEngine",
+        "Doji.Downloads"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "autoReferenced": true
+}

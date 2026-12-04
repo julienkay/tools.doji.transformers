@@ -269,7 +269,7 @@ namespace Doji.AI.Transformers {
         /// Waits until the GPU has computed <paramref name="tensor"/>, with a readback of its first value. Does
         /// nothing for a tensor on the CPU.
         /// </summary>
-        private static async Task WaitForGpuAsync(Tensor tensor, bool sync) {
+        private async Task WaitForGpuAsync(Tensor tensor, bool sync) {
             if (tensor?.dataOnBackend is not ComputeTensorData gpu) {
                 return;
             }
@@ -279,7 +279,11 @@ namespace Doji.AI.Transformers {
                 return;
             }
             while (!request.done) {
-                await Awaitable.NextFrameAsync();
+                if (GenerationFrame == null) {
+                    await Awaitable.NextFrameAsync();
+                } else {
+                    await GenerationFrame(default);
+                }
             }
         }
 

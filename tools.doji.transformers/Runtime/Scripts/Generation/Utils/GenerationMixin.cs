@@ -307,7 +307,11 @@ namespace Doji.AI.Transformers {
                         }
                     }
                     if (!sync) {
-                        await UnityEngine.Awaitable.NextFrameAsync(cancellationToken);
+                        if (GenerationFrame == null) {
+                            await UnityEngine.Awaitable.NextFrameAsync(cancellationToken);
+                        } else {
+                            await GenerationFrame(cancellationToken);
+                        }
                         pacer.EndFrame(UnityEngine.Time.unscaledDeltaTime, latency, limited: steps == stepsPerFrame);
                     }
                 }
@@ -325,6 +329,9 @@ namespace Doji.AI.Transformers {
                 streamer?.End();
             }
         }
+
+        // The Editor advances on EditorApplication.update outside Play Mode.
+        internal Func<CancellationToken, Task> GenerationFrame { get; set; }
 
         private static int ReadToken(Tensor<int> token) {
             using var cpu = token.ReadbackAndClone();

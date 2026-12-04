@@ -61,4 +61,71 @@ namespace Doji.AI.Transformers {
             _printed = 0;
         }
     }
+
+    /// <summary>Decodes chat replies while preserving the reasoning delimiters.</summary>
+    internal sealed class ChatReplyStreamer : TextStreamer {
+
+        private const string ThinkOpen = "<think>";
+        private const string ThinkClose = "</think>";
+
+        internal static bool OpensReasoning(string prompt) => prompt.TrimEnd().EndsWith(ThinkOpen, StringComparison.Ordinal);
+
+        internal static (string reasoning, string answer, bool isThinking) SplitReply(string reply, bool thinkingInPrompt, bool streaming) {
+            var text = reply.TrimStart();
+            if (streaming && text.Length < ThinkOpen.Length && ThinkOpen.StartsWith(text, StringComparison.Ordinal)) {
+                return ("", "", thinkingInPrompt);
+            }
+            if (text.StartsWith(ThinkOpen, StringComparison.Ordinal)) {
+                text = text[ThinkOpen.Length..];
+            } else if (!thinkingInPrompt) {
+                return ("", text.TrimEnd(), false);
+            }
+
+            int close = text.IndexOf(ThinkClose, StringComparison.Ordinal);
+            if (close >= 0) {
+                return (text[..close].Trim(), text[(close + ThinkClose.Length)..].Trim(), false);
+            }
+
+            // A closing marker can span several streamed pieces. Keep its partial text out of the foldout.
+            int lastTag = text.LastIndexOf('<');
+            if (streaming && lastTag >= 0 && ThinkClose.StartsWith(text[lastTag..], StringComparison.Ordinal)) {
+                text = text[..lastTag];
+            }
+            return (text.Trim(), "", streaming);
+        }
+
+        // Keep thinking markers even when the tokenizer treats them as special tokens.
+        private readonly Dictionary<int, string> _hiddenMarkers = new();
+        private readonly Action<string> _onText;
+        private bool _skipPrompt = true;
+
+        internal ChatReplyStreamer(PreTrainedTokenizerBase tokenizer, Action<string> onText) : base(tokenizer, onText) {
+            _onText = onText;
+            foreach (string marker in new[] { ThinkOpen, ThinkClose }) {
+                if (tokenizer.ConvertTokensToIds(marker) is int id &&
+                    tokenizer.ConvertIdsToTokens(id) == marker &&
+                    tokenizer.Decode(new[] { id }, skipSpecialTokens: true).Length == 0) {
+                    _hiddenMarkers[id] = marker;
+                }
+            }
+        }
+
+        public override void Put(IReadOnlyList<int> tokenIds) {
+            if (_skipPrompt) {
+                _skipPrompt = false;
+                return;
+            }
+            if (_hiddenMarkers.Count == 0) {
+                base.Put(tokenIds);
+                return;
+            }
+            foreach (int id in tokenIds) {
+                if (_hiddenMarkers.TryGetValue(id, out string marker)) {
+                    _onText(marker);
+                } else {
+                    base.Put(new[] { id });
+                }
+            }
+        }
+    }
 }

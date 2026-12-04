@@ -11,3 +11,5 @@ using System.Runtime.CompilerServices;
 [assembly: AssemblyFileVersion("0.2.0.0")]
 [assembly: AssemblyInformationalVersion("0.2.0")]
 [assembly: InternalsVisibleTo("Doji.Transformers.Editor.Tests")]
+[assembly: InternalsVisibleTo("Doji.Transformers.Editor")]
+[assembly: InternalsVisibleTo("Doji.Transformers.Samples.TextGeneration")]

@@ -61,9 +61,6 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
 
         private PreTrainedModel _model;
         private PreTrainedTokenizerBase _tokenizer;
-        private const string ThinkOpen = "<think>";
-        private const string ThinkClose = "</think>";
-
         private readonly List<object> _messages = new();
         private CancellationTokenSource _cancel = new();
         private int _selected = -1;
@@ -301,7 +298,7 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
             } catch (OperationCanceledException) {
                 return;
             } catch (Exception e) {
-                Debug.LogException(e);
+                UnityEngine.Debug.LogException(e);
                 SetStatus(IsGguf(modelId) && GgufPath(modelId) is string path
                     ? $"Could not load {path}. See the Console."
                     : $"Could not load {DisplayName(modelId)}. Check its entry in your project’s AI Model Hub manifest and see the Console.");
@@ -340,7 +337,7 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
             var (reasoning, answer) = ("", "");
 
             void RenderReply(bool streaming) {
-                var parts = SplitReply(replyText, thinkingInPrompt, streaming);
+                var parts = ChatReplyStreamer.SplitReply(replyText, thinkingInPrompt, streaming);
                 (reasoning, answer) = (parts.reasoning, parts.answer);
                 message.EnableInClassList("message--thinking", parts.isThinking);
                 thinking.EnableInClassList("hidden", reasoning.Length == 0);
@@ -355,10 +352,10 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
             try {
                 string prompt = _tokenizer.ApplyChatTemplate(_messages, addGenerationPrompt: true);
                 // Some templates open the block in the prompt. The model generates the closing tag.
-                thinkingInPrompt = prompt.TrimEnd().EndsWith(ThinkOpen, StringComparison.Ordinal);
+                thinkingInPrompt = ChatReplyStreamer.OpensReasoning(prompt);
                 RenderReply(streaming: true);
                 int[] promptIds = _tokenizer.Encode(prompt, addSpecialTokens: false).InputIds.ToArray();
-                var streamer = new ReplyStreamer(_tokenizer, piece => {
+                var streamer = new ChatReplyStreamer(_tokenizer, piece => {
                     replyText += piece;
                     RenderReply(streaming: true);
                 });
@@ -378,7 +375,7 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
             } catch (OperationCanceledException) {
                 SetStatus("Stopped.");
             } catch (Exception e) {
-                Debug.LogException(e);
+                UnityEngine.Debug.LogException(e);
                 message.RemoveFromClassList("message--thinking");
                 message.RemoveFromClassList("message--pending");
                 message.AddToClassList("message--error");
@@ -406,66 +403,6 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
             _generating = false;
             UpdateControls();
             _input.Focus();
-        }
-
-        private static (string reasoning, string answer, bool isThinking) SplitReply(string reply, bool thinkingInPrompt, bool streaming) {
-            var text = reply.TrimStart();
-            if (streaming && text.Length < ThinkOpen.Length && ThinkOpen.StartsWith(text, StringComparison.Ordinal)) {
-                return ("", "", thinkingInPrompt);
-            }
-            if (text.StartsWith(ThinkOpen, StringComparison.Ordinal)) {
-                text = text[ThinkOpen.Length..];
-            } else if (!thinkingInPrompt) {
-                return ("", text.TrimEnd(), false);
-            }
-
-            int close = text.IndexOf(ThinkClose, StringComparison.Ordinal);
-            if (close >= 0) {
-                return (text[..close].Trim(), text[(close + ThinkClose.Length)..].Trim(), false);
-            }
-
-            // A closing marker can span several streamed pieces. Keep its partial text out of the foldout.
-            int lastTag = text.LastIndexOf('<');
-            if (streaming && lastTag >= 0 && ThinkClose.StartsWith(text[lastTag..], StringComparison.Ordinal)) {
-                text = text[..lastTag];
-            }
-            return (text.Trim(), "", streaming);
-        }
-
-        // Keep thinking markers even when the tokenizer marks them special. TextStreamer still skips other special tokens.
-        private sealed class ReplyStreamer : TextStreamer {
-            private readonly Dictionary<int, string> _hiddenMarkers = new();
-            private readonly Action<string> _onText;
-            private bool _skipPrompt = true;
-
-            public ReplyStreamer(PreTrainedTokenizerBase tokenizer, Action<string> onText) : base(tokenizer, onText) {
-                _onText = onText;
-                foreach (string marker in new[] { ThinkOpen, ThinkClose }) {
-                    if (tokenizer.ConvertTokensToIds(marker) is int id &&
-                        tokenizer.ConvertIdsToTokens(id) == marker &&
-                        tokenizer.Decode(new[] { id }, skipSpecialTokens: true).Length == 0) {
-                        _hiddenMarkers[id] = marker;
-                    }
-                }
-            }
-
-            public override void Put(IReadOnlyList<int> tokenIds) {
-                if (_skipPrompt) {
-                    _skipPrompt = false;
-                    return;
-                }
-                if (_hiddenMarkers.Count == 0) {
-                    base.Put(tokenIds);
-                    return;
-                }
-                foreach (int id in tokenIds) {
-                    if (_hiddenMarkers.TryGetValue(id, out string marker)) {
-                        _onText(marker);
-                    } else {
-                        base.Put(new[] { id });
-                    }
-                }
-            }
         }
 
         /// <summary>
