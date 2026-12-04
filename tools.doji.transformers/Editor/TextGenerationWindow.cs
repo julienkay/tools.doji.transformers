@@ -116,7 +116,9 @@ namespace Doji.AI.Transformers.Editor {
                     OnSend();
                 }
             }, TrickleDown.TrickleDown);
-            _send = MakeButton("Send", OnSend, "tg-send");
+            _send = MakeButton("", OnSend, "tg-send");
+            _send.name = "send";
+            _send.generateVisualContent += DrawSendIcon;
             composer.Add(_prompt);
             composer.Add(_send);
             footer.Add(composer);
@@ -364,9 +366,38 @@ namespace Doji.AI.Transformers.Editor {
         private void OnSend() {
             if (_operation != null) {
                 _operation.Cancel();
+                UpdateControls();
             } else if (_model != null && !string.IsNullOrWhiteSpace(_prompt.value)) {
                 _ = Generate(_prompt.value.Trim());
             }
+        }
+
+        private void DrawSendIcon(MeshGenerationContext context) {
+            var painter = context.painter2D;
+            var center = _send.contentRect.center;
+            var color = _send.resolvedStyle.color;
+            painter.BeginPath();
+            if (_operation != null) {
+                painter.fillColor = color;
+                painter.MoveTo(center + new Vector2(-5, -5));
+                painter.LineTo(center + new Vector2(5, -5));
+                painter.LineTo(center + new Vector2(5, 5));
+                painter.LineTo(center + new Vector2(-5, 5));
+                painter.ClosePath();
+                painter.Fill();
+                return;
+            }
+
+            painter.strokeColor = color;
+            painter.lineWidth = 2;
+            painter.lineCap = LineCap.Round;
+            painter.lineJoin = LineJoin.Round;
+            painter.MoveTo(center + new Vector2(0, 7));
+            painter.LineTo(center + new Vector2(0, -7));
+            painter.MoveTo(center + new Vector2(-6, -1));
+            painter.LineTo(center + new Vector2(0, -7));
+            painter.LineTo(center + new Vector2(6, -1));
+            painter.Stroke();
         }
 
         private async Task Generate(string text) {
@@ -626,8 +657,11 @@ namespace Doji.AI.Transformers.Editor {
             _chooseModel.SetEnabled(!busy);
             _clear.SetEnabled(!busy && _messages.Count > 0);
             _prompt.SetEnabled(!busy && _model != null);
-            _send.SetEnabled(busy || (_model != null && !string.IsNullOrWhiteSpace(_prompt.value)));
-            _send.text = !busy ? "Send" : _model == null ? "Cancel" : "Stop";
+            bool stopping = _operation?.IsCancellationRequested == true;
+            _send.SetEnabled(busy ? !stopping : _model != null && !string.IsNullOrWhiteSpace(_prompt.value));
+            _send.EnableInClassList("tg-send--stop", busy);
+            _send.tooltip = stopping ? "Stopping…" : !busy ? "Send message (Enter)" : _model == null ? "Cancel model load" : "Stop generating";
+            _send.MarkDirtyRepaint();
         }
 
         private void ReleaseModel() {

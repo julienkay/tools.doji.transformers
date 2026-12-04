@@ -248,8 +248,9 @@ namespace Doji.AI.Transformers {
             return SyncTask.Run(ForwardAsync(inputIds, cache, prefillChunkSize, true));
         }
 
-        internal async Task<float[]> ForwardAsync(IReadOnlyList<int> ids, Cache cache, int? prefillChunkSize, bool sync) {
-            var logits = await PrefillAsync(ids, cache, prefillChunkSize, sync);
+        internal async Task<float[]> ForwardAsync(IReadOnlyList<int> ids, Cache cache, int? prefillChunkSize, bool sync,
+            CancellationToken cancellationToken = default) {
+            var logits = await PrefillAsync(ids, cache, prefillChunkSize, sync, cancellationToken);
             int vocab = logits.shape[-1];
             using Tensor<float> cpu = sync ? logits.ReadbackAndClone() : await logits.ReadbackAndCloneAsync();
             return cpu.AsReadOnlySpan()[^vocab..].ToArray();
@@ -263,7 +264,8 @@ namespace Doji.AI.Transformers {
         /// buffers of the whole length (<see cref="ReserveCache"/>). A <see cref="StaticCache"/> has them already.
         /// </summary>
         /// <returns>The logits of the last chunk, on the device of the worker.</returns>
-        private async Task<Tensor<float>> PrefillAsync(IReadOnlyList<int> ids, Cache cache, int? prefillChunkSize, bool sync) {
+        private async Task<Tensor<float>> PrefillAsync(IReadOnlyList<int> ids, Cache cache, int? prefillChunkSize, bool sync,
+            CancellationToken cancellationToken) {
             if (prefillChunkSize <= 0) {
                 throw new ArgumentOutOfRangeException(nameof(prefillChunkSize), prefillChunkSize, "The chunk size must be positive.");
             }
@@ -272,10 +274,12 @@ namespace Doji.AI.Transformers {
             bool reserved = false;
             try {
                 for (int start = 0; start + chunk < ids.Count; start += chunk) {
+                    cancellationToken.ThrowIfCancellationRequested();
                     Run(ids.Skip(start).Take(chunk).ToArray(), cache, total);
                     reserved = reserved || cache is DynamicCache dynamic && ReserveCache(dynamic, total);
                     await WaitForGpuAsync(_worker.PeekOutput(_logits), sync);
                 }
+                cancellationToken.ThrowIfCancellationRequested();
                 int last = (ids.Count - 1) / chunk * chunk;
                 Run(last == 0 && ids is int[] all ? all : ids.Skip(last).ToArray(), cache, total);
             } finally {

@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Fixed
 
+- The Editor composer switches from a send arrow to a stop square during generation. Canceling generation also stops between prompt chunks.
 - The Text Generation Editor window loads GGUF weights synchronously by default. Set `YieldDuringGgufLoad` to `true` to yield between weight uploads.
 - Closing the Text Generation Editor window cancels active work and releases the model, worker, and cache when that work finishes.
 - The Text Generation Editor window defers assembly reloads until ongoing loads and generation have finished or canceled and cleaned up.

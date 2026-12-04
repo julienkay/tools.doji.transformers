@@ -21,7 +21,7 @@ namespace Doji.AI.Transformers {
         /// (<see cref="Transformers.GenerationConfig.WithDefaultsFrom"/>).</param>
         /// <param name="streamer">Gets the prompt, then each new token, for example a <see cref="TextStreamer"/>.</param>
         /// <param name="random">The random numbers for sampling. Pass a seeded one for repeatable results.</param>
-        /// <param name="cancellationToken">Stops the generation between two steps.</param>
+        /// <param name="cancellationToken">Stops generation between decoding steps or prompt chunks.</param>
         /// <param name="cache">A cache to keep between calls, from <see cref="CreateCache()"/> or
         /// <see cref="CreateStaticCache"/>. Its tokens are the start of <paramref name="inputIds"/> when it was used
         /// before; their keys and values are not computed again, only the rest of the prompt. After the call, it holds
@@ -71,7 +71,8 @@ namespace Doji.AI.Transformers {
                     }
                     // Like prepare_inputs_for_generation: run only the tokens that are not in the cache.
                     var newIds = ids.GetRange(cache.GetSeqLength(), ids.Count - cache.GetSeqLength());
-                    float[] scores = await ForwardAsync(newIds, cache, config.PrefillChunkSize, sync);
+                    float[] scores = await ForwardAsync(newIds, cache, config.PrefillChunkSize, sync, cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
                     processors.Process(ids, scores);
                     int next = config.DoSample ? Multinomial(scores, random.NextDouble()) : ArgMax(scores);
                     ids.Add(next);
@@ -211,7 +212,8 @@ namespace Doji.AI.Transformers {
                 }
                 cancellationToken.ThrowIfCancellationRequested();
                 int reused = ReusePrefix(cache, ids);
-                var logits = await PrefillAsync(ids.GetRange(reused, ids.Count - reused), cache, config.PrefillChunkSize, sync);
+                var logits = await PrefillAsync(ids.GetRange(reused, ids.Count - reused), cache, config.PrefillChunkSize, sync, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
                 var settings = new GpuSampler.Key(config);
                 int vocabSize = logits.shape[-1];
                 if (_sampler == null || !_sampler.Settings.Equals(settings) || _sampler.VocabSize != vocabSize) {
@@ -247,7 +249,9 @@ namespace Doji.AI.Transformers {
                             }
                         }
                         cache.Clear();
-                        Sample(await PrefillAsync(ids, cache, config.PrefillChunkSize, sync));
+                        var recomputed = await PrefillAsync(ids, cache, config.PrefillChunkSize, sync, cancellationToken);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        Sample(recomputed);
                     }
                     int latency = -1;
                     int steps = 0;

@@ -466,11 +466,23 @@
 }
 
 .tg-send {
-    min-width: 62px;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border-radius: 20px;
     background-color: var(--tg-accent);
     border-color: var(--tg-accent);
     color: var(--tg-accent-text);
-    -unity-font-style: bold;
+}
+
+.tg-send--stop {
+    background-color: var(--tg-text);
+    border-color: var(--tg-text);
+    color: var(--tg-bg);
+}
+
+.tg-send:focus {
+    border-color: var(--tg-cache);
 }
 
 .tg-send:hover {

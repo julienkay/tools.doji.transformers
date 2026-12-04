@@ -535,6 +535,7 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
             _input.SetEnabled(_model != null && !_loading);
             _sendIcon.IconShape = _generating ? ChatIcon.Shape.Stop : ChatIcon.Shape.Send;
             _send.EnableInClassList("send-button--stop", _generating);
+            _send.tooltip = _generating ? "Stop generating" : "Send message (Enter)";
             _send.SetEnabled(_generating || CanSend);
             _clear.SetEnabled(_model != null && !_loading);
             _suggestions.SetEnabled(_model != null && !_loading && !_generating);
