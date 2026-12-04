@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Doji.AI.ModelHub;
 using UnityEditor;
+using Unity.InferenceEngine;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -21,6 +22,11 @@ namespace Doji.AI.Transformers.Editor {
         private PreTrainedTokenizerBase _tokenizer;
         private CancellationTokenSource _operation;
         private bool _closed, _keepAtEnd = true;
+
+        private readonly HashSet<ComputeBuffer> _cacheBuffers = new();
+        private long _weightBytes, _cacheBytes, _cachePeakBytes;
+        private VisualElement _memory, _weightSegment, _cacheSegment;
+        private Label _memoryTotal, _memoryWeights, _memoryCache;
 
         private ScrollView _transcript;
         private VisualElement _empty;
@@ -71,6 +77,8 @@ namespace Doji.AI.Transformers.Editor {
             context.Add(_modelLabel);
             context.Add(_maxTokens);
             root.Add(context);
+            root.Add(CreateMemoryReadout());
+            RefreshMemoryReadout();
 
             _transcript = new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
             _transcript.AddToClassList("tg-transcript");
@@ -176,9 +184,11 @@ namespace Doji.AI.Transformers.Editor {
                 model.GenerationFrame = NextEditorUpdate;
                 model.Pacing.SpreadStepsOverFrames = true;
                 model.Pacing.MaxStepsPerFrame = 1;
+                _weightBytes = model.GpuWeightBufferBytes;
                 _model = model;
                 _tokenizer = tokenizer;
                 model = null;
+                RefreshMemoryReadout();
                 _status.text = "Ready";
                 _prompt.Focus();
             } catch (OperationCanceledException) {
@@ -236,6 +246,10 @@ namespace Doji.AI.Transformers.Editor {
 
             string raw = "";
             bool opensReasoning = false;
+            Cache cache = null;
+            IVisualElementScheduledItem cacheSample = null;
+            _cachePeakBytes = 0;
+            RefreshMemoryReadout();
             void Render(bool streaming) {
                 if (_closed) {
                     return;
@@ -258,12 +272,17 @@ namespace Doji.AI.Transformers.Editor {
                 if (_model.SupportsStaticCache) {
                     config.CacheImplementation = "static";
                 }
+                cache = _model.CreateCache(config, checked(input.Length + config.MaxNewTokens.Value));
+                cacheSample = rootVisualElement.schedule.Execute(() => ObserveCache(cache)).Every(200);
                 var streamer = new ChatReplyStreamer(_tokenizer, piece => {
+                    if (_cacheBytes == 0) {
+                        ObserveCache(cache);
+                    }
                     raw += piece;
                     Render(streaming: true);
                 });
                 var elapsed = Stopwatch.StartNew();
-                var output = await _model.GenerateAsync(input, config, streamer, cancellationToken: operation.Token);
+                var output = await _model.GenerateAsync(input, config, streamer, cancellationToken: operation.Token, cache: cache);
                 if (!_closed) {
                     _status.text = $"{output.Length - input.Length} tokens  ·  {elapsed.Elapsed.TotalSeconds:F1} s";
                 }
@@ -277,7 +296,14 @@ namespace Doji.AI.Transformers.Editor {
                     _status.text = "Generation failed. See the Console for details.";
                 }
             } finally {
+                cacheSample?.Pause();
+                if (cache != null) {
+                    ObserveCache(cache);
+                    cache.Dispose();
+                }
+                _cacheBytes = 0;
                 _operation = null;
+                RefreshMemoryReadout();
                 if (_closed) {
                     ReleaseModel();
                 } else {
@@ -310,12 +336,101 @@ namespace Doji.AI.Transformers.Editor {
         }
 
         private void ClearChat() {
+            _cachePeakBytes = 0;
+            RefreshMemoryReadout();
             _messages.Clear();
             _transcript.Clear();
             _empty.RemoveFromClassList("tg-hidden");
             _keepAtEnd = true;
             _status.text = _model != null ? "Ready" : "";
             UpdateControls();
+        }
+
+        private VisualElement CreateMemoryReadout() {
+            _memory = Group("tg-memory");
+            _memory.tooltip = "Allocated GPU buffer bytes for model weights and attention cache.";
+            var header = Group("tg-memory-row");
+            header.Add(Text("GPU memory", "tg-memory-title"));
+            _memoryTotal = Text("", "tg-memory-total");
+            header.Add(_memoryTotal);
+            _memory.Add(header);
+
+            var bar = Group("tg-memory-bar");
+            _weightSegment = Group("tg-memory-weights-segment");
+            _cacheSegment = Group("tg-memory-cache-segment");
+            bar.Add(_weightSegment);
+            bar.Add(_cacheSegment);
+            _memory.Add(bar);
+
+            var legend = Group("tg-memory-row");
+            _memoryWeights = Text("", "tg-memory-weights");
+            _memoryCache = Text("", "tg-memory-cache");
+            legend.Add(_memoryWeights);
+            legend.Add(_memoryCache);
+            _memory.Add(legend);
+            return _memory;
+        }
+
+        private void ObserveCache(Cache cache) {
+            _cacheBuffers.Clear();
+            long bytes = 0;
+            try {
+                for (int layer = 0; layer < cache.NumLayers; layer++) {
+                    var (key, value) = cache[layer];
+                    // During a split decode step the worker can temporarily own some cache tensors.
+                    if (key == null || value == null) {
+                        return;
+                    }
+                    bytes += CacheBufferBytes(key) + CacheBufferBytes(value);
+                }
+            } finally {
+                _cacheBuffers.Clear();
+            }
+            if (_cacheBytes != bytes) {
+                _cacheBytes = bytes;
+                _cachePeakBytes = Math.Max(_cachePeakBytes, bytes);
+                RefreshMemoryReadout();
+            }
+        }
+
+        private long CacheBufferBytes(Tensor tensor) {
+            return tensor.dataOnBackend is ComputeTensorData gpu && gpu.buffer is ComputeBuffer buffer && _cacheBuffers.Add(buffer)
+                ? (long)buffer.count * buffer.stride : 0;
+        }
+
+        private void RefreshMemoryReadout() {
+            if (_closed || _memory == null) {
+                return;
+            }
+            _memory.EnableInClassList("tg-hidden", _model == null);
+            if (_model == null) {
+                return;
+            }
+
+            long live = _weightBytes + _cacheBytes;
+            _memoryTotal.text = MemorySize(live);
+            _memoryWeights.text = $"Weights  {MemorySize(_weightBytes)}";
+            bool showPeak = _operation == null && _cachePeakBytes > 0;
+            _memoryCache.text = showPeak
+                ? $"Last cache peak  {MemorySize(_cachePeakBytes)}"
+                : $"KV cache  {MemorySize(_cacheBytes)}";
+            _memoryCache.tooltip = showPeak
+                ? "Largest observed cache allocation in the last reply. The cache has been released."
+                : "Live GPU buffers for keys, values and recurrent attention states.";
+            _weightSegment.style.flexGrow = live > 0 ? (float)_weightBytes / live : 0;
+            _cacheSegment.style.flexGrow = live > 0 ? (float)_cacheBytes / live : 0;
+            _cacheSegment.style.minWidth = _cacheBytes > 0 ? 2 : 0;
+        }
+
+        private static string MemorySize(long bytes) {
+            const long kib = 1024, mib = kib * 1024, gib = mib * 1024;
+            if (bytes >= gib) {
+                return $"{(double)bytes / gib:0.00} GiB";
+            }
+            if (bytes >= mib) {
+                return $"{(double)bytes / mib:0.0} MiB";
+            }
+            return bytes >= kib ? $"{(double)bytes / kib:0.0} KiB" : $"{bytes} B";
         }
 
         private void ScrollToEnd() {
@@ -343,6 +458,8 @@ namespace Doji.AI.Transformers.Editor {
             _model?.Dispose();
             _model = null;
             _tokenizer = null;
+            _weightBytes = _cacheBytes = _cachePeakBytes = 0;
+            RefreshMemoryReadout();
         }
 
         private void OnDisable() {

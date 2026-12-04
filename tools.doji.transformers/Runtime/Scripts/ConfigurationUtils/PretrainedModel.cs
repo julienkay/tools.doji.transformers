@@ -134,6 +134,8 @@ namespace Doji.AI.Transformers {
         /// </summary>
         public DataType CacheDataType { get; } = DataType.Float;
 
+        internal long GpuWeightBufferBytes => _worker.GetGpuWeightBufferBytes();
+
         private PreTrainedModel(IReadOnlyList<Model.Input> modelInputs, IReadOnlyList<Model.Output> modelOutputs,
             PretrainedConfig config, GenerationConfig generationConfig) {
             if (modelInputs == null) {

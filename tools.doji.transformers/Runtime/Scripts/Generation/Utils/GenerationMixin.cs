@@ -149,7 +149,7 @@ namespace Doji.AI.Transformers {
         /// <see cref="StaticCache"/> of <c>max_length - 1</c> positions, or <see cref="GenerationConfig.MaxCacheLen"/>
         /// if that is more.
         /// </summary>
-        private Cache CreateCache(GenerationConfig config, int maxLength) {
+        internal Cache CreateCache(GenerationConfig config, int maxLength) {
             switch (config.CacheImplementation) {
                 case null:
                 case "dynamic":

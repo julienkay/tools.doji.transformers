@@ -7,6 +7,7 @@
     --tg-muted: #a3aabc;
     --tg-accent: #a7b2ff;
     --tg-accent-text: #161a36;
+    --tg-cache: #6dd9c0;
     flex-grow: 1;
     background-color: var(--tg-bg);
     color: var(--tg-text);
@@ -21,6 +22,7 @@
     --tg-muted: #535d75;
     --tg-accent: #4357c5;
     --tg-accent-text: #ffffff;
+    --tg-cache: #087c69;
 }
 
 .tg-header, .tg-context, .tg-actions, .tg-identity, .tg-composer {
@@ -40,6 +42,56 @@
     border-bottom-width: 1px;
     border-bottom-color: var(--tg-line);
     background-color: var(--tg-panel);
+}
+
+.tg-memory {
+    padding: 8px 18px 9px 18px;
+    background-color: var(--tg-panel);
+    border-bottom-width: 1px;
+    border-bottom-color: var(--tg-line);
+}
+
+.tg-memory-row, .tg-memory-bar {
+    flex-direction: row;
+    justify-content: space-between;
+}
+
+.tg-memory-title, .tg-memory-total {
+    color: var(--tg-text);
+    -unity-font-style: bold;
+    font-size: 11px;
+}
+
+.tg-memory-bar {
+    height: 4px;
+    margin: 4px 0;
+    border-radius: 2px;
+    background-color: var(--tg-line);
+    overflow: hidden;
+}
+
+.tg-memory-weights-segment, .tg-memory-cache-segment {
+    flex-basis: 0;
+}
+
+.tg-memory-weights-segment {
+    background-color: var(--tg-accent);
+}
+
+.tg-memory-cache-segment {
+    background-color: var(--tg-cache);
+}
+
+.tg-memory-weights, .tg-memory-cache {
+    font-size: 11px;
+}
+
+.tg-memory-weights {
+    color: var(--tg-accent);
+}
+
+.tg-memory-cache {
+    color: var(--tg-cache);
 }
 
 .tg-mark {
