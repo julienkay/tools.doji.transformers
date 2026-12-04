@@ -29,7 +29,11 @@ namespace Doji.AI.Transformers {
             if (ggufFile == null) {
                 return await FromPretrainedAsync(files, backend, null);
             }
-            return await GgufModels.LoadAsync(await files.GetFilePathAsync(ggufFile), backend, nextUpdate, cancellationToken);
+            var path = await files.GetFilePathAsync(ggufFile);
+            cancellationToken.ThrowIfCancellationRequested();
+            return nextUpdate == null
+                ? GgufModels.Load(path, backend)
+                : await GgufModels.LoadAsync(path, backend, nextUpdate, cancellationToken);
         }
 
         private static async Task NextUpdate(CancellationToken cancellationToken) {

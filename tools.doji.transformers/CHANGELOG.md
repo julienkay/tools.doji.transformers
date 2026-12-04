@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Fixed
 
-- GGUF loading in the Text Generation Editor window yields between weight uploads so Unity can update and the user can cancel.
+- The Text Generation Editor window loads GGUF weights synchronously by default. Set `YieldDuringGgufLoad` to `true` to yield between weight uploads.
 - Closing the Text Generation Editor window cancels active work and releases the model, worker, and cache when that work finishes.
 
 ## [0.2.0] - 2026-12-02

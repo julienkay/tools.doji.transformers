@@ -17,6 +17,7 @@ namespace Doji.AI.Transformers.Editor {
         private const string Stylesheet = "Packages/tools.doji.transformers/Editor/TextGenerationWindow.uss";
         private const string ChooseModelText = "Choose a model";
         private const float MemoryDockMinWidth = 780;
+        private const bool YieldDuringGgufLoad = false;
 
         private readonly List<object> _messages = new();
         private PreTrainedModel _model;
@@ -322,7 +323,7 @@ namespace Doji.AI.Transformers.Editor {
                 var tokenizer = await AutoTokenizer.FromPretrainedAsync(entry.RepoId, cancellationToken: cancellationToken, ggufFile: gguf);
                 cancellationToken.ThrowIfCancellationRequested();
                 model = await AutoModelForCausalLM.FromPretrainedAsync(entry.RepoId, BackendType.GPUCompute,
-                    progress: null, cancellationToken, gguf, NextEditorUpdate);
+                    progress: null, cancellationToken, gguf, YieldDuringGgufLoad ? NextEditorUpdate : null);
 
                 cancellationToken.ThrowIfCancellationRequested();
                 model.GenerationFrame = NextEditorUpdate;
