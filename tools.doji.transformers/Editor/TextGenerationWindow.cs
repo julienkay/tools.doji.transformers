@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -73,7 +72,7 @@ namespace Doji.AI.Transformers.Editor {
 
             var context = Group("tg-context");
             _chooseModel = MakeButton("", ChooseModel, "tg-model-trigger");
-            _chooseModel.tooltip = "Choose a model from AI Model Hub or open a local GGUF.";
+            _chooseModel.tooltip = "Choose a model from AI Model Hub.";
             _modelLabel = Text(ChooseModelText, "tg-model");
             _chooseModel.Add(_modelLabel);
             _modelFormat = Text("", "tg-model-format");
@@ -105,7 +104,7 @@ namespace Doji.AI.Transformers.Editor {
             _empty = Group("tg-empty");
             _empty.pickingMode = PickingMode.Ignore;
             _empty.Add(Text("Start a conversation", "tg-empty-title"));
-            _empty.Add(Text("Choose a local GGUF file or a model from AI Model Hub.", "tg-muted"));
+            _empty.Add(Text("Choose a model from AI Model Hub.", "tg-muted"));
             thread.Add(_empty);
             chat.Add(thread);
 
@@ -140,7 +139,7 @@ namespace Doji.AI.Transformers.Editor {
             var files = Array.Empty<HubModelFile>();
             string emptyMessage = "This project has no compatible AI Model Hub entries.";
             try {
-                files = Hub.GetModelFiles(null)
+                files = Hub.GetModelFiles(null, IsGguf)
                     .Where(file => IsGguf(file.RepoPath) || file.RepoPath is "model.onnx" or "model.sentis")
                     .GroupBy(file => (file.RepoId, path: IsGguf(file.RepoPath) ? file.RepoPath : null))
                     .Select(group => group.FirstOrDefault(file => file.RepoPath == "model.sentis") ?? group.First())
@@ -161,17 +160,6 @@ namespace Doji.AI.Transformers.Editor {
             close.tooltip = "Close model picker (Esc)";
             header.Add(close);
             panel.Add(header);
-
-            var local = MakeButton("", () => {
-                CloseModelPicker();
-                string path = EditorUtility.OpenFilePanel("Open GGUF model", "", "gguf");
-                if (!string.IsNullOrEmpty(path)) {
-                    _ = LoadModel(path, null);
-                }
-            }, "tg-model-local");
-            local.Add(Text("Open local GGUF…", "tg-model-local-label"));
-            local.Add(Text("→", "tg-model-local-arrow"));
-            panel.Add(local);
 
             panel.Add(Text("AI Model Hub", "tg-model-section"));
             var search = new TextField { name = "model-search" };
@@ -205,7 +193,7 @@ namespace Doji.AI.Transformers.Editor {
                     var row = MakeButton("", () => {
                         CloseModelPicker();
                         if (!current) {
-                            _ = LoadModel(null, file);
+                            _ = LoadModel(file);
                         }
                     }, "tg-model-row");
                     row.tooltip = $"{file.RepoId}/{file.RepoPath}";
@@ -262,7 +250,7 @@ namespace Doji.AI.Transformers.Editor {
             _modelPicker.Add(panel);
             rootVisualElement.Add(_modelPicker);
             _workspace.SetEnabled(false);
-            (files.Length > 0 ? (VisualElement)search : local).Focus();
+            (files.Length > 0 ? (VisualElement)search : close).Focus();
         }
 
         private void CloseModelPicker() {
@@ -309,7 +297,7 @@ namespace Doji.AI.Transformers.Editor {
             chip.EnableInClassList("tg-model-format--onnx", format == "ONNX");
         }
 
-        private async Task LoadModel(string localPath, HubModelFile entry) {
+        private async Task LoadModel(HubModelFile entry) {
             if (_operation != null || _closed) {
                 return;
             }
@@ -317,12 +305,10 @@ namespace Doji.AI.Transformers.Editor {
             using var operation = new CancellationTokenSource();
             _operation = operation;
             var cancellationToken = operation.Token;
-            var name = localPath != null ? Path.GetFileNameWithoutExtension(localPath)
-                : ModelName(entry);
             ReleaseModel();
             ClearChat();
-            _modelLabel.text = name;
-            ApplyModelFormat(_modelFormat, localPath != null ? "GGUF" : ModelFormat(entry));
+            _modelLabel.text = ModelName(entry);
+            ApplyModelFormat(_modelFormat, ModelFormat(entry));
             _status.text = "Loading model…";
             UpdateControls();
 
@@ -330,16 +316,10 @@ namespace Doji.AI.Transformers.Editor {
             try {
                 // Let the Editor paint the loading state before opening the local weights.
                 await NextEditorUpdate(cancellationToken);
-                PreTrainedTokenizerBase tokenizer;
-                if (localPath != null) {
-                    tokenizer = AutoTokenizer.FromGguf(localPath);
-                    model = AutoModelForCausalLM.FromGguf(localPath);
-                } else {
-                    string gguf = IsGguf(entry.RepoPath) ? entry.RepoPath : null;
-                    tokenizer = await AutoTokenizer.FromPretrainedAsync(entry.RepoId, cancellationToken: cancellationToken, ggufFile: gguf);
-                    cancellationToken.ThrowIfCancellationRequested();
-                    model = await AutoModelForCausalLM.FromPretrainedAsync(entry.RepoId, cancellationToken: cancellationToken, ggufFile: gguf);
-                }
+                string gguf = IsGguf(entry.RepoPath) ? entry.RepoPath : null;
+                var tokenizer = await AutoTokenizer.FromPretrainedAsync(entry.RepoId, cancellationToken: cancellationToken, ggufFile: gguf);
+                cancellationToken.ThrowIfCancellationRequested();
+                model = await AutoModelForCausalLM.FromPretrainedAsync(entry.RepoId, cancellationToken: cancellationToken, ggufFile: gguf);
 
                 cancellationToken.ThrowIfCancellationRequested();
                 model.GenerationFrame = NextEditorUpdate;

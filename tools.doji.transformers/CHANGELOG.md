@@ -11,13 +11,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 - `AutoModelForCausalLM.FromGguf` and `AutoTokenizer.FromGguf` load MiniCPM5 MoE GGUF files. Routed expert weights stay packed during inference.
 - The Text Generation sample shows a Thinking… status during reasoning and keeps the trace in a collapsed Reasoning foldout.
-- Open **Window > AI > Text Generation** to chat in the Editor with a local GGUF or a model from AI Model Hub.
+- Open **Window > AI > Text Generation** to chat in the Editor with a model from AI Model Hub.
 - The Text Generation Editor window displays the allocated GPU buffers for weights and the attention cache.
 
 ### Changed
 
 - The Text Generation sample declares its models when imported and loads a model after the user selects it.
-- The Text Generation Editor window uses a searchable model picker with publisher names, format labels, and a separate action to open a local GGUF.
+- The Text Generation Editor window uses a searchable model picker with publisher names and format labels. Choose a GGUF, ONNX, or Sentis model from AI Model Hub.
 - The Text Generation Editor window shows GPU memory beside the chat in wide layouts and above it in compact layouts. The cache peak stays visible alongside current usage.
 
 ## [0.2.0] - 2026-12-02

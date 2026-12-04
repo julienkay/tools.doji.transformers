@@ -209,7 +209,7 @@
     color: var(--tg-muted);
 }
 
-.tg-model-trigger, .tg-model-header, .tg-model-local, .tg-model-row {
+.tg-model-trigger, .tg-model-header, .tg-model-row {
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
@@ -287,7 +287,7 @@
     -unity-font-style: bold;
 }
 
-.tg-model-close, .tg-model-local, .tg-model-row {
+.tg-model-close, .tg-model-row {
     margin: 0;
     border-width: 1px;
     border-radius: 8px;
@@ -303,28 +303,9 @@
     font-size: 20px;
 }
 
-.tg-model-local {
-    flex-shrink: 0;
-    min-height: 42px;
-    padding: 0 12px;
-    border-color: var(--tg-picker-edge);
-    background-color: var(--tg-picker-hover);
-}
-
-.tg-model-local-label, .tg-model-local-arrow {
-    margin: 0;
-    color: var(--tg-accent);
-    font-size: 13px;
-    -unity-font-style: bold;
-}
-
-.tg-model-local-arrow {
-    font-size: 17px;
-}
-
 .tg-model-section {
     flex-shrink: 0;
-    margin: 17px 0 7px;
+    margin: 0 0 7px;
     color: var(--tg-text);
     font-size: 13px;
     -unity-font-style: bold;
@@ -454,7 +435,6 @@
 
 .tg-model-trigger:hover, .tg-model-trigger:focus,
 .tg-model-close:hover, .tg-model-close:focus,
-.tg-model-local:hover, .tg-model-local:focus,
 .tg-model-search .unity-base-text-field__input:focus,
 .tg-model-row:hover, .tg-model-row:focus {
     background-color: var(--tg-picker-hover);
@@ -462,7 +442,7 @@
 }
 
 .tg-model-trigger:active, .tg-model-close:active,
-.tg-model-local:active, .tg-model-row:active,
+.tg-model-row:active,
 .tg-model-row--current {
     background-color: var(--tg-picker-active);
 }
