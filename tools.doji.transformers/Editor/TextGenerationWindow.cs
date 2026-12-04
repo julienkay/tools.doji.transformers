@@ -16,6 +16,7 @@ namespace Doji.AI.Transformers.Editor {
     internal sealed class TextGenerationWindow : EditorWindow {
 
         private const string Stylesheet = "Packages/tools.doji.transformers/Editor/TextGenerationWindow.uss";
+        private const string ChooseModelText = "Choose a model";
 
         private readonly List<object> _messages = new();
         private PreTrainedModel _model;
@@ -30,10 +31,12 @@ namespace Doji.AI.Transformers.Editor {
 
         private ScrollView _transcript;
         private VisualElement _empty;
-        private Label _modelLabel, _status;
+        private Label _modelLabel, _modelFormat, _status;
         private TextField _prompt;
         private IntegerField _maxTokens;
         private Button _chooseModel, _clear, _send;
+        private VisualElement _workspace, _modelPicker;
+        private HubModelFile _activeModelFile;
 
         [MenuItem("Window/AI/Text Generation")]
         private static void Open() {
@@ -53,6 +56,9 @@ namespace Doji.AI.Transformers.Editor {
             if (styles != null && !root.styleSheets.Contains(styles)) {
                 root.styleSheets.Add(styles);
             }
+            _modelPicker = null;
+            _workspace = Group("tg-workspace");
+            root.Add(_workspace);
 
             var header = Group("tg-header");
             var identity = Group("tg-identity");
@@ -60,24 +66,26 @@ namespace Doji.AI.Transformers.Editor {
             identity.Add(Text("Text Generation", "tg-title"));
             header.Add(identity);
 
-            var actions = Group("tg-actions");
-            _chooseModel = MakeButton("Choose model", ChooseModel, "tg-control");
-            _chooseModel.tooltip = "Open a local GGUF file or select a model from AI Model Hub.";
             _clear = MakeButton("New chat", ClearChat, "tg-control");
-            actions.Add(_chooseModel);
-            actions.Add(_clear);
-            header.Add(actions);
-            root.Add(header);
+            header.Add(_clear);
+            _workspace.Add(header);
 
             var context = Group("tg-context");
-            _modelLabel = Text("No model loaded", "tg-model");
+            _chooseModel = MakeButton("", ChooseModel, "tg-model-trigger");
+            _chooseModel.tooltip = "Choose a model from AI Model Hub or open a local GGUF.";
+            _modelLabel = Text(ChooseModelText, "tg-model");
+            _chooseModel.Add(_modelLabel);
+            _modelFormat = Text("", "tg-model-format");
+            _modelFormat.AddToClassList("tg-hidden");
+            _chooseModel.Add(_modelFormat);
+            _chooseModel.Add(Text("▾", "tg-model-chevron"));
             _maxTokens = new IntegerField("Max new tokens") { value = 256, isDelayed = true };
             _maxTokens.AddToClassList("tg-limit");
             _maxTokens.RegisterValueChangedCallback(change => _maxTokens.SetValueWithoutNotify(Mathf.Max(1, change.newValue)));
-            context.Add(_modelLabel);
+            context.Add(_chooseModel);
             context.Add(_maxTokens);
-            root.Add(context);
-            root.Add(CreateMemoryReadout());
+            _workspace.Add(context);
+            _workspace.Add(CreateMemoryReadout());
             RefreshMemoryReadout();
 
             _transcript = new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
@@ -92,7 +100,7 @@ namespace Doji.AI.Transformers.Editor {
             _empty.Add(Text("Start a conversation", "tg-empty-title"));
             _empty.Add(Text("Choose a local GGUF file or a model from AI Model Hub.", "tg-muted"));
             thread.Add(_empty);
-            root.Add(thread);
+            _workspace.Add(thread);
 
             var footer = Group("tg-footer");
             var composer = Group("tg-composer");
@@ -113,40 +121,185 @@ namespace Doji.AI.Transformers.Editor {
 
             _status = Text("", "tg-status");
             footer.Add(_status);
-            root.Add(footer);
+            _workspace.Add(footer);
             UpdateControls();
         }
 
         private void ChooseModel() {
-            var menu = new GenericDropdownMenu();
-            menu.AddItem("Open local GGUF…", false, () => {
+            if (_modelPicker != null || _operation != null) {
+                return;
+            }
+
+            var files = Array.Empty<HubModelFile>();
+            string emptyMessage = "This project has no compatible AI Model Hub entries.";
+            try {
+                files = Hub.GetModelFiles(null)
+                    .Where(file => IsGguf(file.RepoPath) || file.RepoPath is "model.onnx" or "model.sentis")
+                    .GroupBy(file => (file.RepoId, path: IsGguf(file.RepoPath) ? file.RepoPath : null))
+                    .Select(group => group.FirstOrDefault(file => file.RepoPath == "model.sentis") ?? group.First())
+                    .OrderBy(ModelName, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(file => file.RepoId, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(file => file.RepoPath, StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+            } catch (Exception exception) {
+                UnityEngine.Debug.LogException(exception);
+                emptyMessage = "The AI Model Hub catalog is unavailable.";
+            }
+
+            _modelPicker = Group("tg-model-scrim");
+            var panel = Group("tg-model-panel");
+            var header = Group("tg-model-header");
+            header.Add(Text("Choose a model", "tg-model-heading"));
+            var close = MakeButton("×", CloseModelPicker, "tg-model-close");
+            close.tooltip = "Close model picker (Esc)";
+            header.Add(close);
+            panel.Add(header);
+
+            var local = MakeButton("", () => {
+                CloseModelPicker();
                 string path = EditorUtility.OpenFilePanel("Open GGUF model", "", "gguf");
                 if (!string.IsNullOrEmpty(path)) {
                     _ = LoadModel(path, null);
                 }
-            });
-            menu.AddSeparator("");
-            try {
-                var files = Hub.GetModelFiles(null)
-                    .Where(file => IsGguf(file.RepoPath) || file.RepoPath is "model.onnx" or "model.sentis")
-                    .GroupBy(file => (file.RepoId, path: IsGguf(file.RepoPath) ? file.RepoPath : null))
-                    .Select(group => group.FirstOrDefault(file => file.RepoPath == "model.sentis") ?? group.First())
-                    .OrderBy(file => file.RepoId, StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(file => file.RepoPath, StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
+            }, "tg-model-local");
+            local.Add(Text("Open local GGUF…", "tg-model-local-label"));
+            local.Add(Text("→", "tg-model-local-arrow"));
+            panel.Add(local);
+
+            panel.Add(Text("AI Model Hub", "tg-model-section"));
+            var search = new TextField { name = "model-search" };
+            search.AddToClassList("tg-model-search");
+            search.textEdition.placeholder = "Search models";
+            search.tooltip = "Filter by model name, repository, or format.";
+            search.EnableInClassList("tg-hidden", files.Length == 0);
+            panel.Add(search);
+
+            var list = new ScrollView(ScrollViewMode.Vertical) {
+                horizontalScrollerVisibility = ScrollerVisibility.Hidden,
+                name = "model-results"
+            };
+            list.AddToClassList("tg-model-results");
+            panel.Add(list);
+
+            void ShowResults(string query) {
+                list.Clear();
+                list.scrollOffset = Vector2.zero;
+                var terms = query.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
                 foreach (var file in files) {
-                    var model = file;
-                    var label = IsGguf(model.RepoPath) ? $"{model.RepoId}  ·  {model.DisplayName}" : model.RepoId;
-                    menu.AddItem(label, false, () => _ = LoadModel(null, model));
+                    string name = ModelName(file);
+                    string format = ModelFormat(file);
+                    string source = ModelSource(file);
+                    string keywords = $"{name} {source} {file.RepoId} {file.RepoPath} {format}";
+                    if (terms.Any(term => !keywords.Contains(term, StringComparison.OrdinalIgnoreCase))) {
+                        continue;
+                    }
+                    bool current = _activeModelFile != null && file.RepoId == _activeModelFile.RepoId
+                        && file.RepoPath == _activeModelFile.RepoPath;
+                    var row = MakeButton("", () => {
+                        CloseModelPicker();
+                        if (!current) {
+                            _ = LoadModel(null, file);
+                        }
+                    }, "tg-model-row");
+                    row.tooltip = $"{file.RepoId}/{file.RepoPath}";
+                    row.EnableInClassList("tg-model-row--current", current);
+                    var labels = Group("tg-model-row-labels");
+                    labels.Add(Text(name, "tg-model-row-name"));
+                    labels.Add(Text(source, "tg-model-row-source"));
+                    row.Add(labels);
+                    if (current) {
+                        row.Add(Text("Loaded", "tg-model-current"));
+                    }
+                    var chip = Text("", "tg-model-format");
+                    ApplyModelFormat(chip, format);
+                    row.Add(chip);
+                    row.RegisterCallback<FocusInEvent>(_ => list.ScrollTo(row));
+                    row.RegisterCallback<KeyDownEvent>(evt => {
+                        if (evt.keyCode is not (KeyCode.UpArrow or KeyCode.DownArrow)) {
+                            return;
+                        }
+                        int next = list.contentContainer.IndexOf(row) + (evt.keyCode == KeyCode.UpArrow ? -1 : 1);
+                        if (next < 0) {
+                            search.Focus();
+                        } else if (next < list.childCount) {
+                            list.contentContainer[next].Focus();
+                        }
+                        evt.StopImmediatePropagation();
+                    });
+                    list.Add(row);
                 }
-                if (files.Length == 0) {
-                    menu.AddDisabledItem("No compatible Model Hub models in this project", false);
+                if (list.childCount == 0) {
+                    list.Add(Text(files.Length == 0 ? emptyMessage : "No models match your search.", "tg-model-empty"));
                 }
-            } catch (Exception exception) {
-                UnityEngine.Debug.LogException(exception);
-                menu.AddDisabledItem("Model Hub catalog unavailable", false);
             }
-            menu.DropDown(_chooseModel.worldBound, _chooseModel, true);
+
+            search.RegisterValueChangedCallback(change => ShowResults(change.newValue));
+            search.RegisterCallback<KeyDownEvent>(evt => {
+                if (evt.keyCode == KeyCode.DownArrow && list.contentContainer[0] is Button first) {
+                    evt.StopImmediatePropagation();
+                    first.Focus();
+                }
+            }, TrickleDown.TrickleDown);
+            _modelPicker.RegisterCallback<KeyDownEvent>(evt => {
+                if (evt.keyCode == KeyCode.Escape) {
+                    evt.StopImmediatePropagation();
+                    CloseModelPicker();
+                }
+            }, TrickleDown.TrickleDown);
+            _modelPicker.RegisterCallback<PointerDownEvent>(evt => {
+                if (evt.target == _modelPicker) {
+                    CloseModelPicker();
+                }
+            });
+            ShowResults("");
+            _modelPicker.Add(panel);
+            rootVisualElement.Add(_modelPicker);
+            _workspace.SetEnabled(false);
+            (files.Length > 0 ? (VisualElement)search : local).Focus();
+        }
+
+        private void CloseModelPicker() {
+            _modelPicker?.RemoveFromHierarchy();
+            _modelPicker = null;
+            _workspace.SetEnabled(true);
+            _chooseModel.Focus();
+        }
+
+        private static readonly (string Suffix, string Variant)[] ModelVariants = {
+            ("-sentis-float16", "FP16"),
+            ("-sentis-uint8", "UINT8"),
+            ("-sentis", ""),
+            ("-onnx", "")
+        };
+
+        private static string ModelName(HubModelFile file) {
+            if (IsGguf(file.RepoPath) || file.Label != null) {
+                return file.DisplayName;
+            }
+            string name = file.RepoId.Substring(file.RepoId.LastIndexOf('/') + 1);
+            var (suffix, _) = ModelVariants.FirstOrDefault(pair => name.EndsWith(pair.Suffix, StringComparison.OrdinalIgnoreCase));
+            return suffix == null ? name : name[..^suffix.Length];
+        }
+
+        private static string ModelSource(HubModelFile file) {
+            if (IsGguf(file.RepoPath)) {
+                return file.RepoId;
+            }
+            int slash = file.RepoId.LastIndexOf('/');
+            string publisher = slash < 0 ? file.RepoId : file.RepoId[..slash];
+            var (_, variant) = ModelVariants.FirstOrDefault(pair => file.RepoId.EndsWith(pair.Suffix, StringComparison.OrdinalIgnoreCase));
+            return string.IsNullOrEmpty(variant) ? publisher : $"{publisher}  ·  {variant}";
+        }
+
+        private static string ModelFormat(HubModelFile file) => IsGguf(file.RepoPath) ? "GGUF"
+            : file.RepoPath == "model.sentis" ? "Sentis" : "ONNX";
+
+        private static void ApplyModelFormat(Label chip, string format) {
+            chip.text = format;
+            chip.EnableInClassList("tg-hidden", string.IsNullOrEmpty(format));
+            chip.EnableInClassList("tg-model-format--gguf", format == "GGUF");
+            chip.EnableInClassList("tg-model-format--sentis", format == "Sentis");
+            chip.EnableInClassList("tg-model-format--onnx", format == "ONNX");
         }
 
         private async Task LoadModel(string localPath, HubModelFile entry) {
@@ -158,10 +311,11 @@ namespace Doji.AI.Transformers.Editor {
             _operation = operation;
             var cancellationToken = operation.Token;
             var name = localPath != null ? Path.GetFileNameWithoutExtension(localPath)
-                : IsGguf(entry.RepoPath) ? entry.DisplayName : entry.RepoId;
+                : ModelName(entry);
             ReleaseModel();
             ClearChat();
             _modelLabel.text = name;
+            ApplyModelFormat(_modelFormat, localPath != null ? "GGUF" : ModelFormat(entry));
             _status.text = "Loading model…";
             UpdateControls();
 
@@ -187,6 +341,7 @@ namespace Doji.AI.Transformers.Editor {
                 _weightBytes = model.GpuWeightBufferBytes;
                 _model = model;
                 _tokenizer = tokenizer;
+                _activeModelFile = entry;
                 model = null;
                 RefreshMemoryReadout();
                 _status.text = "Ready";
@@ -205,7 +360,8 @@ namespace Doji.AI.Transformers.Editor {
                 _operation = null;
                 if (!_closed) {
                     if (_model == null) {
-                        _modelLabel.text = "No model loaded";
+                        _modelLabel.text = ChooseModelText;
+                        ApplyModelFormat(_modelFormat, "");
                     }
                     UpdateControls();
                 }
@@ -458,6 +614,7 @@ namespace Doji.AI.Transformers.Editor {
             _model?.Dispose();
             _model = null;
             _tokenizer = null;
+            _activeModelFile = null;
             _weightBytes = _cacheBytes = _cachePeakBytes = 0;
             RefreshMemoryReadout();
         }

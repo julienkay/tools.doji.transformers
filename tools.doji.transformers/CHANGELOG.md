@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ### Changed
 
 - The Text Generation sample declares its models when imported and loads a model after the user selects it.
+- The Text Generation Editor window uses a searchable model picker with publisher names, format labels, and a separate action to open a local GGUF.
 
 ## [0.2.0] - 2026-12-02
 
