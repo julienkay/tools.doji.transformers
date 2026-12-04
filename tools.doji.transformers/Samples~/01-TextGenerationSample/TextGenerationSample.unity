@@ -189,7 +189,7 @@ MonoBehaviour:
     SizeGB: 4.06
   - Id: bartowski/MiniCPM5-15B-A2.5B-GGUF/MiniCPM5-15B-A2.5B-Q3_K_S.gguf
     SizeGB: 7
-  MaxNewTokens: 256
+  MaxNewTokens: 0
   DoSample: 1
   Temperature: 0.2
   TopP: 0.9

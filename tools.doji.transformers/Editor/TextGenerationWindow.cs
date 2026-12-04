@@ -1,12 +1,12 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Doji.AI.ModelHub;
 using UnityEditor;
 using Unity.InferenceEngine;
+using Doji.AI.Transformers.Chat;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -34,7 +34,6 @@ namespace Doji.AI.Transformers.Editor {
         private VisualElement _empty;
         private Label _modelLabel, _modelFormat, _status;
         private TextField _prompt;
-        private IntegerField _maxTokens;
         private Button _chooseModel, _clear, _send;
         private VisualElement _workspace, _modelPicker;
         private HubModelFile _activeModelFile;
@@ -80,11 +79,7 @@ namespace Doji.AI.Transformers.Editor {
             _modelFormat.AddToClassList("tg-hidden");
             _chooseModel.Add(_modelFormat);
             _chooseModel.Add(Text("▾", "tg-model-chevron"));
-            _maxTokens = new IntegerField("Max new tokens") { value = 256, isDelayed = true };
-            _maxTokens.AddToClassList("tg-limit");
-            _maxTokens.RegisterValueChangedCallback(change => _maxTokens.SetValueWithoutNotify(Mathf.Max(1, change.newValue)));
             context.Add(_chooseModel);
-            context.Add(_maxTokens);
             _workspace.Add(context);
             var body = Group("tg-body");
             body.RegisterCallback<GeometryChangedEvent>(evt =>
@@ -127,6 +122,7 @@ namespace Doji.AI.Transformers.Editor {
             footer.Add(composer);
 
             _status = Text("", "tg-status");
+            SetStatus("");
             footer.Add(_status);
             chat.Add(footer);
             UpdateControls();
@@ -313,7 +309,7 @@ namespace Doji.AI.Transformers.Editor {
             ClearChat();
             _modelLabel.text = ModelName(entry);
             ApplyModelFormat(_modelFormat, ModelFormat(entry));
-            _status.text = "Loading model…";
+            SetStatus("Loading model…");
             UpdateControls();
 
             PreTrainedModel model = null;
@@ -336,16 +332,16 @@ namespace Doji.AI.Transformers.Editor {
                 _activeModelFile = entry;
                 model = null;
                 RefreshMemoryReadout();
-                _status.text = "Ready";
+                SetStatus("");
                 _prompt.Focus();
             } catch (OperationCanceledException) {
                 if (!_closed) {
-                    _status.text = "Loading canceled.";
+                    SetStatus("");
                 }
             } catch (Exception exception) {
                 UnityEngine.Debug.LogException(exception);
                 if (!_closed) {
-                    _status.text = "Could not load the model. See the Console for details.";
+                    SetStatus("Could not load the model. See the Console for details.");
                 }
             } finally {
                 try {
@@ -384,7 +380,8 @@ namespace Doji.AI.Transformers.Editor {
             AddMessage("You", Text(text, "tg-message-text"), "tg-user");
 
             var body = Group("tg-reply");
-            var state = Text("Generating…", "tg-muted");
+            var state = Text("Thinking…", "tg-muted");
+            state.AddToClassList("tg-hidden");
             var reasoning = new Foldout { text = "Reasoning", value = false };
             reasoning.AddToClassList("tg-reasoning");
             reasoning.AddToClassList("tg-hidden");
@@ -395,7 +392,7 @@ namespace Doji.AI.Transformers.Editor {
             body.Add(reasoning);
             body.Add(answer);
             AddMessage("Assistant", body, "tg-assistant");
-            _status.text = "";
+            SetStatus("");
             UpdateControls();
 
             string raw = "";
@@ -409,8 +406,7 @@ namespace Doji.AI.Transformers.Editor {
                     return;
                 }
                 var parts = ChatReplyStreamer.SplitReply(raw, opensReasoning, streaming);
-                state.text = parts.isThinking ? "Thinking…" : "Generating…";
-                state.EnableInClassList("tg-hidden", !streaming || (!parts.isThinking && parts.answer.Length > 0));
+                state.EnableInClassList("tg-hidden", !streaming || !parts.isThinking);
                 trace.text = parts.reasoning;
                 reasoning.EnableInClassList("tg-hidden", parts.reasoning.Length == 0);
                 answer.text = parts.answer;
@@ -421,10 +417,11 @@ namespace Doji.AI.Transformers.Editor {
                 opensReasoning = ChatReplyStreamer.OpensReasoning(prompt);
                 Render(streaming: true);
                 var input = _tokenizer.Encode(prompt, addSpecialTokens: false).InputIds.ToArray();
-                var config = _model.GenerationConfig.Clone();
-                config.MaxNewTokens = Mathf.Max(1, _maxTokens.value);
-                if (_model.SupportsStaticCache) {
-                    config.CacheImplementation = "static";
+                var config = ChatTurnPolicy.CreateConfig(_model, input.Length);
+                if (config.MaxNewTokens == 0) {
+                    _messages.RemoveAt(_messages.Count - 1);
+                    SetStatus(ChatTurnPolicy.ContextLimitNotice);
+                    return;
                 }
                 cache = _model.CreateCache(config, checked(input.Length + config.MaxNewTokens.Value));
                 cacheSample = rootVisualElement.schedule.Execute(() => ObserveCache(cache)).Every(200);
@@ -435,19 +432,15 @@ namespace Doji.AI.Transformers.Editor {
                     raw += piece;
                     Render(streaming: true);
                 });
-                var elapsed = Stopwatch.StartNew();
                 var output = await _model.GenerateAsync(input, config, streamer, cancellationToken: operation.Token, cache: cache);
                 if (!_closed) {
-                    _status.text = $"{output.Length - input.Length} tokens  ·  {elapsed.Elapsed.TotalSeconds:F1} s";
+                    SetStatus(ChatTurnPolicy.GetStopNotice(_model, config, input.Length, output));
                 }
             } catch (OperationCanceledException) {
-                if (!_closed) {
-                    _status.text = "Stopped.";
-                }
             } catch (Exception exception) {
                 UnityEngine.Debug.LogException(exception);
                 if (!_closed) {
-                    _status.text = "Generation failed. See the Console for details.";
+                    SetStatus("Generation failed. See the Console for details.");
                 }
             } finally {
                 cacheSample?.Pause();
@@ -503,8 +496,13 @@ namespace Doji.AI.Transformers.Editor {
             _transcript.Clear();
             _empty.RemoveFromClassList("tg-hidden");
             _keepAtEnd = true;
-            _status.text = _model != null ? "Ready" : "";
+            SetStatus("");
             UpdateControls();
+        }
+
+        private void SetStatus(string text) {
+            _status.text = text;
+            _status.EnableInClassList("tg-hidden", text.Length == 0);
         }
 
         private VisualElement CreateMemoryReadout() {
@@ -627,7 +625,6 @@ namespace Doji.AI.Transformers.Editor {
             bool busy = _operation != null;
             _chooseModel.SetEnabled(!busy);
             _clear.SetEnabled(!busy && _messages.Count > 0);
-            _maxTokens.SetEnabled(!busy);
             _prompt.SetEnabled(!busy && _model != null);
             _send.SetEnabled(busy || (_model != null && !string.IsNullOrWhiteSpace(_prompt.value)));
             _send.text = !busy ? "Send" : _model == null ? "Cancel" : "Stop";

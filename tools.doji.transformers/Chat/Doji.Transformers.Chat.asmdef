@@ -1,0 +1,8 @@
+{
+    "name": "Doji.Transformers.Chat",
+    "rootNamespace": "Doji.AI.Transformers.Chat",
+    "references": [
+        "Doji.Transformers"
+    ],
+    "autoReferenced": false
+}

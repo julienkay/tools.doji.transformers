@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using Doji.AI.Transformers.Chat;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -41,7 +42,8 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
         /// The models to choose from. Use local GGUF files or entries from the project's AI Model Hub manifest.
         /// </summary>
         public ModelOption[] Models = Array.Empty<ModelOption>();
-        public int MaxNewTokens = 256;
+        /// <summary>A reply limit for other models. Zero uses the automatic default. MiniCPM uses its context limit.</summary>
+        public int MaxNewTokens;
 
         /// <summary>
         /// Sampling settings, as the model card of SmolLM2 recommends. Greedy decoding (DoSample off) makes small
@@ -97,6 +99,7 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
             _emptyHint = root.Q<Label>("emptyHint");
             _suggestions = root.Q("suggestions");
             _status = root.Q<Label>("status");
+            SetStatus("");
             _input = root.Q<TextField>("input");
             _composer = _input.parent;
             _send = root.Q<Button>("send");
@@ -294,7 +297,7 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
                 }
                 _tokenizer = tokenizer;
                 _model = model;
-                SetStatus(ReadyText);
+                SetStatus("");
             } catch (OperationCanceledException) {
                 return;
             } catch (Exception e) {
@@ -307,8 +310,6 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
             UpdateControls();
             _input.Focus();
         }
-
-        private string ReadyText => "Small language models make mistakes. Check important facts.";
 
         private void Unload() {
             Stop();
@@ -328,6 +329,7 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
             AddUserMessage(text);
             var (message, thinking, thinkingText, reply) = AddAssistantMessage();
             _generating = true;
+            SetStatus("");
             UpdateControls();
 
             var cancel = _cancel;
@@ -355,25 +357,24 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
                 thinkingInPrompt = ChatReplyStreamer.OpensReasoning(prompt);
                 RenderReply(streaming: true);
                 int[] promptIds = _tokenizer.Encode(prompt, addSpecialTokens: false).InputIds.ToArray();
-                var streamer = new ChatReplyStreamer(_tokenizer, piece => {
-                    replyText += piece;
-                    RenderReply(streaming: true);
-                });
-                var config = _model.GenerationConfig.Clone();
-                config.MaxNewTokens = MaxNewTokens;
-                config.DoSample = DoSample;
-                config.Temperature = Temperature;
-                config.TopP = TopP;
-                if (_model.SupportsStaticCache) {
-                    // Writes each step in place: faster steps when the conversation gets long.
-                    config.CacheImplementation = "static";
+                var config = ChatTurnPolicy.CreateConfig(_model, promptIds.Length, MaxNewTokens);
+                if (config.MaxNewTokens == 0) {
+                    _messages.RemoveAt(_messages.Count - 1);
+                    SetStatus(ChatTurnPolicy.ContextLimitNotice);
+                } else {
+                    var streamer = new ChatReplyStreamer(_tokenizer, piece => {
+                        replyText += piece;
+                        RenderReply(streaming: true);
+                    });
+                    config.DoSample = DoSample;
+                    config.Temperature = Temperature;
+                    config.TopP = TopP;
+                    int[] sequence = await _model.GenerateAsync(promptIds, config, streamer, cancellationToken: cancel.Token);
+                    if (chat == _chat) {
+                        SetStatus(ChatTurnPolicy.GetStopNotice(_model, config, promptIds.Length, sequence));
+                    }
                 }
-                float start = Time.realtimeSinceStartup;
-                int[] sequence = await _model.GenerateAsync(promptIds, config, streamer, cancellationToken: cancel.Token);
-                int newTokens = sequence.Length - promptIds.Length;
-                SetStatus($"{newTokens} tokens at {newTokens / (Time.realtimeSinceStartup - start):F1} tokens/s");
             } catch (OperationCanceledException) {
-                SetStatus("Stopped.");
             } catch (Exception e) {
                 UnityEngine.Debug.LogException(e);
                 message.RemoveFromClassList("message--thinking");
@@ -417,7 +418,7 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
         private void Clear() {
             Stop();
             ClearMessages();
-            SetStatus(_model != null ? ReadyText : "");
+            SetStatus("");
             UpdateControls();
             _input.Focus();
         }
@@ -513,6 +514,7 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
         private void SetStatus(string text) {
             if (_status != null) {
                 _status.text = text;
+                _status.EnableInClassList("hidden", text.Length == 0);
             }
         }
 
@@ -525,11 +527,10 @@ namespace Doji.AI.Transformers.Samples.TextGeneration {
                 return;
             }
             UpdateEmpty();
-            _emptyHint.text = _loading
-                ? "Loading the model..."
-                : _model != null ? $"{DisplayName(Models[_selected].Id)} runs on this device."
+            _emptyHint.text = _model != null ? ""
                 : Models.Length > 0 ? "Choose a model to start chatting."
                 : "Add a local GGUF path or an AI Model Hub repository to Models in the Inspector.";
+            _emptyHint.EnableInClassList("hidden", _loading || _model != null);
             _modelButton.SetEnabled(Models.Length > 0 && !_generating);
             _input.SetEnabled(_model != null && !_loading);
             _sendIcon.IconShape = _generating ? ChatIcon.Shape.Stop : ChatIcon.Shape.Send;

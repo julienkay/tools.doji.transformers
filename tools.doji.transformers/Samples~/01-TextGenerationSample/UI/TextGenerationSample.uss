@@ -663,3 +663,7 @@
     color: var(--text-faint);
     -unity-text-align: middle-center;
 }
+
+.status.hidden, .empty__hint.hidden {
+    display: none;
+}

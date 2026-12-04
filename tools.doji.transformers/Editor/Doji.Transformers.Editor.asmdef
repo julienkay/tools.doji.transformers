@@ -3,6 +3,7 @@
     "rootNamespace": "Doji.AI.Transformers.Editor",
     "references": [
         "Doji.Transformers",
+        "Doji.Transformers.Chat",
         "Doji.ModelHub",
         "Unity.InferenceEngine",
         "Doji.Downloads"

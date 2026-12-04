@@ -46,6 +46,8 @@ Three packages share the work:
 
 ## MiniCPM5 MoE
 
+The Editor and runtime sample use `Doji.Transformers.Chat` to choose their reply limits and display interruption notices. This chat policy gives MiniCPM the remaining context and uses a dynamic cache. The Transformers runtime still follows the caller's `GenerationConfig`.
+
 `minicpm5_moe` uses the Llama GGUF graph for rotary embedding, grouped-query attention and the KV cache. The GGUF converter separates the attention query and gate projections. The graph multiplies the attention values by the sigmoid gate before the output projection.
 
 The leading layers use a dense FFN. In the remaining layers, a sigmoid router adds the correction bias for expert selection. The selected experts use the original scores, with the normalization and scale from GGUF metadata. `BlockQuant.ExpertMatMul` reads the selected expert matrices from one packed weight tensor per projection. The graph adds the shared FFN output. Generation also stops at `<|im_end|>` when the vocabulary contains that token. This matches the upstream generation config.
