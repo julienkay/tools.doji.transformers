@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 - The Text Generation sample declares its models when imported and loads a model after the user selects it.
 - The Text Generation Editor window uses a searchable model picker with publisher names and format labels. Choose a GGUF, ONNX, or Sentis model from AI Model Hub.
+- The Text Generation Editor picker hides the tiny-random checkpoints used by the package tests.
 - The Text Generation Editor window shows GPU memory beside the chat in wide layouts and above it in compact layouts. The cache peak stays visible alongside current usage.
 
 ## [0.2.0] - 2026-12-02

@@ -140,6 +140,8 @@ namespace Doji.AI.Transformers.Editor {
             string emptyMessage = "This project has no compatible AI Model Hub entries.";
             try {
                 files = Hub.GetModelFiles(null, IsGguf)
+                    // These repositories contain the package's synthetic test checkpoints.
+                    .Where(file => !file.RepoId.StartsWith("doji-tech/tiny-random-", StringComparison.OrdinalIgnoreCase))
                     .Where(file => IsGguf(file.RepoPath) || file.RepoPath is "model.onnx" or "model.sentis")
                     .GroupBy(file => (file.RepoId, path: IsGguf(file.RepoPath) ? file.RepoPath : null))
                     .Select(group => group.FirstOrDefault(file => file.RepoPath == "model.sentis") ?? group.First())
