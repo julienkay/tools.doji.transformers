@@ -17,7 +17,10 @@ namespace Doji.AI.Transformers {
 
         /// <inheritdoc cref="PreTrainedModel(ModelFile, PretrainedConfig, GenerationConfig, BackendType)"/>
         public Qwen2ForCausalLM(ModelFile file, PretrainedConfig config, GenerationConfig generationConfig = null, BackendType backend = BackendType.GPUCompute)
-            : base(file, config, generationConfig, backend) { }
+            : this(file, config, generationConfig, backend, deferWorker: false) { }
+
+        internal Qwen2ForCausalLM(ModelFile file, PretrainedConfig config, GenerationConfig generationConfig,
+            BackendType backend, bool deferWorker) : base(file, config, generationConfig, backend, deferWorker) { }
 
         /// <summary>
         /// Loads a pretrained model through AI Model Hub. Works on every platform.

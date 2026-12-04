@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Unity.InferenceEngine;
 using UnityEngine;
@@ -41,13 +42,14 @@ namespace Doji.AI.Transformers {
         /// </summary>
         public GenerationConfig GenerationConfig { get; set; }
 
-        private readonly Worker _worker;
+        private Worker _worker;
+        private bool _disposed;
 
         /// <summary>
         /// On <see cref="BackendType.GPUCompute"/>, the command buffer the worker records into. <see cref="Run(Tensor{int}, Cache)"/>
         /// executes it after each run, and <see cref="RunInParts"/> after each part. Null on the CPU backend.
         /// </summary>
-        private readonly CommandBuffer _commandBuffer;
+        private CommandBuffer _commandBuffer;
 
         // The layers of the worker per GPU submission of a run (see Run).
         internal static int LayersPerSubmission = 64;
@@ -90,8 +92,7 @@ namespace Doji.AI.Transformers {
             QuantizedGather.Fuse(model);
             // A small CPU value read back from the GPU otherwise waits for the GPU work before it.
             Readbacks.Avoid(model);
-            _worker = WorkerUtils.CreateWorkerWithWeightsOnGpu(model, backend);
-            _commandBuffer = CreateCommandBuffer(backend);
+            SetWorker(WorkerUtils.CreateWorkerWithWeightsOnGpu(model, backend), backend);
         }
 
         /// <summary>
@@ -99,6 +100,10 @@ namespace Doji.AI.Transformers {
         /// never in managed memory. The file can be disposed afterwards.
         /// </summary>
         protected PreTrainedModel(ModelFile file, PretrainedConfig config, GenerationConfig generationConfig, BackendType backend)
+            : this(file, config, generationConfig, backend, deferWorker: false) { }
+
+        private protected PreTrainedModel(ModelFile file, PretrainedConfig config, GenerationConfig generationConfig,
+            BackendType backend, bool deferWorker)
             : this(ExportedAttention.Use(file, config)?.Inputs, file?.Outputs, config, generationConfig) {
             // Like transformers and vLLM, a float16 model keeps its KV cache in float16, which halves its memory.
             // The states of linear attention layers stay float32, as transformers keeps them.
@@ -120,8 +125,24 @@ namespace Doji.AI.Transformers {
                 }
                 CacheDataType = DataType.Short;
             }
-            _worker = file.CreateWorker(backend);
-            _commandBuffer = CreateCommandBuffer(backend);
+            if (!deferWorker) {
+                SetWorker(file.CreateWorker(backend), backend);
+            }
+        }
+
+        internal async Task CreateWorkerAsync(ModelFile file, BackendType backend, Func<CancellationToken, Task> nextFrame,
+            CancellationToken cancellationToken) {
+            SetWorker(await file.CreateWorkerAsync(backend, nextFrame, cancellationToken), backend);
+        }
+
+        private void SetWorker(Worker worker, BackendType backend) {
+            try {
+                _commandBuffer = CreateCommandBuffer(backend);
+                _worker = worker;
+            } catch {
+                worker.Dispose();
+                throw;
+            }
         }
 
         private static CommandBuffer CreateCommandBuffer(BackendType backend) {
@@ -446,10 +467,22 @@ namespace Doji.AI.Transformers {
         }
 
         public virtual void Dispose() {
-            _sampler?.Dispose();
-            _sampler = null;
-            _worker?.Dispose();
-            _commandBuffer?.Release();
+            if (_disposed) {
+                return;
+            }
+            _disposed = true;
+            try {
+                _sampler?.Dispose();
+            } finally {
+                _sampler = null;
+                try {
+                    _worker?.Dispose();
+                } finally {
+                    _worker = null;
+                    _commandBuffer?.Release();
+                    _commandBuffer = null;
+                }
+            }
         }
     }
 }

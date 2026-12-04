@@ -70,13 +70,13 @@ namespace Doji.AI.Transformers {
         };
 
         /// <summary>Creates the model class of transformers for the architecture of <paramref name="file"/>.</summary>
-        internal static PreTrainedModel Create(GgufFile file, ModelFile model, PretrainedConfig config, GenerationConfig generationConfig, BackendType backend) {
+        internal static PreTrainedModel Create(GgufFile file, ModelFile model, PretrainedConfig config, GenerationConfig generationConfig, BackendType backend, bool deferWorker) {
             return file.Architecture switch {
-                Llama => new LlamaForCausalLM(model, config, generationConfig, backend),
-                Qwen2 => new Qwen2ForCausalLM(model, config, generationConfig, backend),
-                Qwen3 => new Qwen3ForCausalLM(model, config, generationConfig, backend),
-                Phi3 => new Phi3ForCausalLM(model, config, generationConfig, backend),
-                MiniCPM5Moe => new MiniCPM5MoeForCausalLM(model, config, generationConfig, backend),
+                Llama => new LlamaForCausalLM(model, config, generationConfig, backend, deferWorker),
+                Qwen2 => new Qwen2ForCausalLM(model, config, generationConfig, backend, deferWorker),
+                Qwen3 => new Qwen3ForCausalLM(model, config, generationConfig, backend, deferWorker),
+                Phi3 => new Phi3ForCausalLM(model, config, generationConfig, backend, deferWorker),
+                MiniCPM5Moe => new MiniCPM5MoeForCausalLM(model, config, generationConfig, backend, deferWorker),
                 _ => throw new NotSupportedException(file.Architecture),
             };
         }

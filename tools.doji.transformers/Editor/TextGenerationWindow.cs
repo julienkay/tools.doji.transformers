@@ -321,7 +321,8 @@ namespace Doji.AI.Transformers.Editor {
                 string gguf = IsGguf(entry.RepoPath) ? entry.RepoPath : null;
                 var tokenizer = await AutoTokenizer.FromPretrainedAsync(entry.RepoId, cancellationToken: cancellationToken, ggufFile: gguf);
                 cancellationToken.ThrowIfCancellationRequested();
-                model = await AutoModelForCausalLM.FromPretrainedAsync(entry.RepoId, cancellationToken: cancellationToken, ggufFile: gguf);
+                model = await AutoModelForCausalLM.FromPretrainedAsync(entry.RepoId, BackendType.GPUCompute,
+                    progress: null, cancellationToken, gguf, NextEditorUpdate);
 
                 cancellationToken.ThrowIfCancellationRequested();
                 model.GenerationFrame = NextEditorUpdate;
@@ -345,9 +346,14 @@ namespace Doji.AI.Transformers.Editor {
                     _status.text = "Could not load the model. See the Console for details.";
                 }
             } finally {
-                model?.Dispose();
-                _operation = null;
-                if (!_closed) {
+                try {
+                    model?.Dispose();
+                } finally {
+                    _operation = null;
+                }
+                if (_closed) {
+                    ReleaseModel();
+                } else {
                     if (_model == null) {
                         _modelLabel.text = ChooseModelText;
                         ApplyModelFormat(_modelFormat, "");
@@ -442,16 +448,23 @@ namespace Doji.AI.Transformers.Editor {
                 }
             } finally {
                 cacheSample?.Pause();
-                if (cache != null) {
-                    ObserveCache(cache);
-                    cache.Dispose();
+                try {
+                    if (!_closed && cache != null) {
+                        ObserveCache(cache);
+                    }
+                } finally {
+                    try {
+                        cache?.Dispose();
+                    } finally {
+                        _cacheBytes = 0;
+                        _operation = null;
+                        if (_closed) {
+                            ReleaseModel();
+                        }
+                    }
                 }
-                _cacheBytes = 0;
-                _operation = null;
-                RefreshMemoryReadout();
-                if (_closed) {
-                    ReleaseModel();
-                } else {
+                if (!_closed) {
+                    RefreshMemoryReadout();
                     Render(streaming: false);
                     var parts = ChatReplyStreamer.SplitReply(raw, opensReasoning, streaming: false);
                     if (parts.reasoning.Length > 0) {
@@ -618,11 +631,12 @@ namespace Doji.AI.Transformers.Editor {
         }
 
         private void ReleaseModel() {
-            _model?.Dispose();
+            var model = _model;
             _model = null;
             _tokenizer = null;
             _activeModelFile = null;
             _weightBytes = _cacheBytes = _cachePeakBytes = 0;
+            model?.Dispose();
             RefreshMemoryReadout();
         }
 

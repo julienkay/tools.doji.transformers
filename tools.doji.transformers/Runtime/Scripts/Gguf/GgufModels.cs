@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Doji.Gguf;
 using Unity.InferenceEngine;
 
@@ -15,25 +17,50 @@ namespace Doji.AI.Transformers {
         /// </summary>
         public static PreTrainedModel Load(string path, BackendType backend, string expectedArchitecture = null) {
             var file = GgufFile.Open(path);
+            using var model = Build(file, out var config, expectedArchitecture);
+            return Create(file, model, config, backend, deferWorker: false);
+        }
+
+        internal static async Task<PreTrainedModel> LoadAsync(string path, BackendType backend,
+            Func<CancellationToken, Task> nextFrame, CancellationToken cancellationToken) {
+            var file = await Task.Run(() => GgufFile.Open(path), cancellationToken);
+            await UnityEngine.Awaitable.MainThreadAsync();
+            cancellationToken.ThrowIfCancellationRequested();
+            using var model = Build(file, out var config);
+            var result = Create(file, model, config, backend, deferWorker: true);
+            try {
+                await result.CreateWorkerAsync(model, backend, nextFrame, cancellationToken);
+                return result;
+            } catch {
+                result.Dispose();
+                throw;
+            }
+        }
+
+        private static ModelFile Build(GgufFile file, out PretrainedConfig config, string expectedArchitecture = null) {
             string architecture = file.Architecture;
             if (expectedArchitecture != null && architecture != expectedArchitecture) {
-                throw new ArgumentException($"{path} holds a model of architecture '{architecture}', not '{expectedArchitecture}'.");
+                throw new ArgumentException($"{file.Path} holds a model of architecture '{architecture}', not '{expectedArchitecture}'.");
             }
             switch (architecture) {
-                case Qwen3_5Gguf.Architecture: {
-                    var config = Qwen3_5Gguf.Config(file);
-                    using var model = Qwen3_5Gguf.Build(file, config);
-                    return new Qwen3_5ForCausalLM(model, config, GenerationConfig(file), backend);
-                }
-                case LlamaGguf.Llama or LlamaGguf.Qwen2 or LlamaGguf.Qwen3 or LlamaGguf.Phi3 or LlamaGguf.MiniCPM5Moe: {
-                    var config = LlamaGguf.Config(file);
-                    using var model = LlamaGguf.Build(file, config);
-                    return LlamaGguf.Create(file, model, config, GenerationConfig(file), backend);
-                }
+                case Qwen3_5Gguf.Architecture:
+                    config = Qwen3_5Gguf.Config(file);
+                    return Qwen3_5Gguf.Build(file, config);
+                case LlamaGguf.Llama or LlamaGguf.Qwen2 or LlamaGguf.Qwen3 or LlamaGguf.Phi3 or LlamaGguf.MiniCPM5Moe:
+                    config = LlamaGguf.Config(file);
+                    return LlamaGguf.Build(file, config);
                 default:
                     throw new NotSupportedException($"GGUF files of architecture '{architecture}' are not supported. " +
                         $"Supported: {string.Join(", ", LlamaGguf.Architectures)}, {Qwen3_5Gguf.Architecture}.");
             }
+        }
+
+        private static PreTrainedModel Create(GgufFile file, ModelFile model, PretrainedConfig config, BackendType backend,
+            bool deferWorker) {
+            var generation = GenerationConfig(file);
+            return file.Architecture == Qwen3_5Gguf.Architecture
+                ? new Qwen3_5ForCausalLM(model, config, generation, backend, deferWorker)
+                : LlamaGguf.Create(file, model, config, generation, backend, deferWorker);
         }
 
         /// <summary>

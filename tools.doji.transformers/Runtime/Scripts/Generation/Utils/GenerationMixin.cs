@@ -321,6 +321,15 @@ namespace Doji.AI.Transformers {
             } finally {
                 // A step still spread over frames: its inputs are freed, and the cache is thrown away.
                 (step as IDisposable)?.Dispose();
+                // Speculative tokens can still be reading from the sampler after a stop or cancellation.
+                // Finish those requests before the caller can dispose the model and its sampler.
+                if (pending.Count > 0) {
+                    try {
+                        await Task.WhenAll(pending.Select(item => item.token));
+                    } catch (Exception exception) {
+                        UnityEngine.Debug.LogException(exception);
+                    }
+                }
                 if (userCache == null) {
                     cache.Dispose();
                 } else {

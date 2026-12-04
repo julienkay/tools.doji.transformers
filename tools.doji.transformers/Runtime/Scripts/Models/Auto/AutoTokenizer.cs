@@ -43,7 +43,13 @@ namespace Doji.AI.Transformers {
         public static async Task<PreTrainedTokenizerBase> FromPretrainedAsync(string modelId,
             IProgress<DownloadProgress> progress = null, CancellationToken cancellationToken = default, string ggufFile = null) {
             var files = await ModelRepository.OpenAsync(modelId, progress, cancellationToken);
-            return ggufFile != null ? FromGguf(await files.GetFilePathAsync(ggufFile)) : await FromPretrainedAsync(files);
+            if (ggufFile == null) {
+                return await FromPretrainedAsync(files);
+            }
+            var path = await files.GetFilePathAsync(ggufFile);
+            var tokenizer = await Task.Run(() => FromGguf(path), cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            return tokenizer;
         }
 
         /// <summary>

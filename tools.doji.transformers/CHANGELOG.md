@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - The Text Generation Editor picker hides the tiny-random checkpoints used by the package tests.
 - The Text Generation Editor window shows GPU memory beside the chat in wide layouts and above it in compact layouts. The cache peak stays visible alongside current usage.
 
+### Fixed
+
+- GGUF loading in the Text Generation Editor window yields between weight uploads so Unity can update and the user can cancel.
+- Closing the Text Generation Editor window cancels active work and releases the model, worker, and cache when that work finishes.
+
 ## [0.2.0] - 2026-12-02
 
 ### Added

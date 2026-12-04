@@ -17,9 +17,24 @@ namespace Doji.AI.Transformers {
         /// </summary>
         /// <param name="ggufFile">A GGUF file of llama.cpp in the repository, as transformers' <c>gguf_file</c>. The
         /// model then loads from that file, as <see cref="FromGguf"/> does, and not from <c>config.json</c>.</param>
-        public static async Task<PreTrainedModel> FromPretrainedAsync(string modelId, BackendType backend = BackendType.GPUCompute,
+        public static Task<PreTrainedModel> FromPretrainedAsync(string modelId, BackendType backend = BackendType.GPUCompute,
             IProgress<DownloadProgress> progress = null, CancellationToken cancellationToken = default, string ggufFile = null) {
-            return await FromPretrainedAsync(await ModelRepository.OpenAsync(modelId, progress, cancellationToken), backend, ggufFile);
+            return FromPretrainedAsync(modelId, backend, progress, cancellationToken, ggufFile, NextUpdate);
+        }
+
+        internal static async Task<PreTrainedModel> FromPretrainedAsync(string modelId, BackendType backend,
+            IProgress<DownloadProgress> progress, CancellationToken cancellationToken, string ggufFile,
+            Func<CancellationToken, Task> nextUpdate) {
+            var files = await ModelRepository.OpenAsync(modelId, progress, cancellationToken);
+            if (ggufFile == null) {
+                return await FromPretrainedAsync(files, backend, null);
+            }
+            return await GgufModels.LoadAsync(await files.GetFilePathAsync(ggufFile), backend, nextUpdate, cancellationToken);
+        }
+
+        private static async Task NextUpdate(CancellationToken cancellationToken) {
+            await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
         }
 
         /// <summary>
