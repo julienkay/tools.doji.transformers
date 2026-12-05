@@ -104,14 +104,16 @@ namespace Doji.AI.Transformers {
             // Before the weights: GgufWeights adds each weight as an input of the graph, after the inputs of the model.
             var cachePosition = graph.AddInput<int>(new DynamicTensorShape(-1), PreTrainedModel.CachePositionInput);
             var sequenceLength = longRope ? graph.AddInput<int>(new DynamicTensorShape(1), PreTrainedModel.SequenceLengthInput) : null;
+            var logitsIndices = graph.AddInput<int>(new DynamicTensorShape(-1), PreTrainedModel.LogitsIndicesInput);
 
             var outputs = new List<(FunctionalTensor, string)>();
             var hiddenStates = Decoder(w, config, inputIds, attentionMask, positionIds, layers, past, cachePosition, sequenceLength, outputs, null);
             hiddenStates = F.RMSNorm(hiddenStates, w.Weight("output_norm.weight"), Epsilon(file));
-            // Only the last position, as transformers' generate asks for it (logits_to_keep=1): the head of a large
-            // vocabulary is most of the work of a prompt otherwise. Tied embeddings: a file without output.weight uses
-            // the embedding table as the head.
-            hiddenStates = hiddenStates[.., ^1.., ..];
+            // Only the positions of logits_indices: the last one, as transformers' generate asks for it
+            // (logits_to_keep=1), or all of a run that verifies draft tokens. The head of a large vocabulary is most of
+            // the work of a prompt otherwise. Tied embeddings: a file without output.weight uses the embedding table
+            // as the head.
+            hiddenStates = F.IndexSelect(hiddenStates, 1, logitsIndices);
             graph.AddOutput(w.MatMul(hiddenStates, w.Has("output.weight") ? "output.weight" : "token_embd.weight"), "logits");
             foreach (var (tensor, name) in outputs) {
                 graph.AddOutput(tensor, name);

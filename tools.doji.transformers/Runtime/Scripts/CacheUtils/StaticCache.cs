@@ -75,6 +75,8 @@ namespace Doji.AI.Transformers {
         /// Moves the length back, so the positions after it are written again. Only a cache without linear attention
         /// states can do it: their states hold all earlier tokens.
         /// </summary>
+        internal override bool CanCrop => Array.IndexOf(_linear, true) < 0;
+
         internal override bool TryCrop(int length) {
             if (length == _length) {
                 return true;

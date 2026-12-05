@@ -42,6 +42,11 @@ namespace Doji.AI.Transformers {
         /// </summary>
         internal virtual bool TryCrop(int length) => length == GetSeqLength();
 
+        /// <summary>
+        /// Whether <see cref="TryCrop"/> can drop tokens: a <see cref="StaticCache"/> without linear attention states.
+        /// </summary>
+        internal virtual bool CanCrop => false;
+
         private protected Cache(PretrainedConfig text, DataType dataType, int batchSize)
             : this(text.NumHiddenLayers, dataType, LinearLayers(text), ConvShape(text, batchSize), RecurrentShape(text, batchSize)) { }
 

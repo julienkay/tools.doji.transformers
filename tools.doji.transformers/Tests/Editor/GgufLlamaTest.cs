@@ -214,5 +214,33 @@ namespace Doji.AI.Transformers.Editor.Tests {
             using var cache = _model.CreateStaticCache(_prompt.Length - 1);
             Assert.That(() => _model.Forward(_prompt, cache), Throws.InvalidOperationException);
         }
+
+        /// <summary>
+        /// Prompt lookup decoding gives the tokens of greedy decoding. The prompt is repeated, so the draft has tokens
+        /// to look up, and the LongRoPE model crosses its original context during the generation.
+        /// </summary>
+        [Test]
+        public void GreedyGeneration_WithPromptLookup_MatchesGreedyDecoding([Values(1, 2)] int ngram) {
+            int[] prompt = _prompt.Concat(_prompt).ToArray();
+            var greedy = new GenerationConfig { MaxNewTokens = 24, CacheImplementation = "static" };
+            var lookup = new GenerationConfig { MaxNewTokens = 24, PromptLookupNumTokens = 5, MaxMatchingNgramSize = ngram };
+            Assert.That(_model.Generate(prompt, lookup), Is.EqualTo(_model.Generate(prompt, greedy)));
+        }
+
+        /// <summary>
+        /// Prompt lookup decoding with the transformers reference of the tiny model.
+        /// </summary>
+        [Test]
+        public void GreedyGeneration_WithPromptLookup_MatchesTransformers() {
+            var config = new GenerationConfig { MaxNewTokens = _greedy.Length, PromptLookupNumTokens = 3 };
+            int[] sequence = _model.Generate(_prompt, config);
+            Assert.That(sequence[_prompt.Length..], Is.EqualTo(_greedy));
+        }
+
+        [Test]
+        public void GenerationWithPromptLookup_WithSampling_Throws() {
+            var config = new GenerationConfig { MaxNewTokens = 4, PromptLookupNumTokens = 3, DoSample = true };
+            Assert.That(() => _model.Generate(_prompt, config), Throws.TypeOf<System.NotSupportedException>());
+        }
     }
 }

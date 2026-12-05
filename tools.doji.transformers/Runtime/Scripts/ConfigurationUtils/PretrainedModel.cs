@@ -46,7 +46,7 @@ namespace Doji.AI.Transformers {
         private bool _disposed;
 
         /// <summary>
-        /// On <see cref="BackendType.GPUCompute"/>, the command buffer the worker records into. <see cref="Run(Tensor{int}, Cache)"/>
+        /// On <see cref="BackendType.GPUCompute"/>, the command buffer the worker records into. <see cref="Run(Tensor{int}, Cache, int, bool)"/>
         /// executes it after each run, and <see cref="RunInParts"/> after each part. Null on the CPU backend.
         /// </summary>
         private CommandBuffer _commandBuffer;
@@ -58,9 +58,25 @@ namespace Doji.AI.Transformers {
         private readonly int _sequenceLength;
         /// <summary>The index of the <see cref="CachePositionInput"/> input, or -1 if the model has none.</summary>
         private readonly int _cachePosition;
+        /// <summary>The index of the <see cref="LogitsIndicesInput"/> input, or -1 if the model has none.</summary>
+        private readonly int _logitsIndices;
 
         /// <summary>
-        /// The name of an optional input, as transformers' <c>cache_position</c>: the positions of the input tokens in
+        /// The name of an optional input of shape (n): the positions of a run, from 0, whose logits the model
+        /// outputs, as transformers' <c>logits_to_keep</c> given as indices. A run sets the last position, and a
+        /// run that verifies draft tokens (prompt lookup decoding) sets all positions.
+        /// </summary>
+        internal const string LogitsIndicesInput = "logits_indices";
+
+        /// <summary>
+        /// Whether the model can output the logits of all positions of a run (<see cref="LogitsIndicesInput"/>), as
+        /// prompt lookup decoding (<see cref="GenerationConfig.PromptLookupNumTokens"/>) needs. The models of
+        /// <c>FromGguf</c> without linear attention layers do.
+        /// </summary>
+        internal bool SupportsLogitsIndices => _logitsIndices >= 0;
+
+        /// <summary>
+        /// The name of an optional input, as transformers' <c>cache_position</c>:the positions of the input tokens in
         /// the cache, shape (tokens). A model with it writes the keys and values at these positions, so it can run
         /// with a <see cref="StaticCache"/>.
         /// </summary>
@@ -177,6 +193,7 @@ namespace Doji.AI.Transformers {
             _logits = Output("logits");
             _sequenceLength = inputs.IndexOf(SequenceLengthInput);
             _cachePosition = inputs.IndexOf(CachePositionInput);
+            _logitsIndices = inputs.IndexOf(LogitsIndicesInput);
             int layers = text.NumHiddenLayers;
             _pastInputs = new int[2 * layers];
             _presentOutputs = new int[2 * layers];
@@ -257,31 +274,57 @@ namespace Doji.AI.Transformers {
         }
 
         /// <summary>
+        /// Runs <paramref name="ids"/> after the tokens in <paramref name="cache"/> in one run, and returns the logits
+        /// of each of them, as a run of transformers with <c>logits_to_keep=0</c>. Needs
+        /// <see cref="SupportsLogitsIndices"/>.
+        /// </summary>
+        /// <returns>The logits, one row of the vocabulary size per token.</returns>
+        internal async Task<float[][]> ForwardAllAsync(int[] ids, Cache cache, bool sync) {
+            Run(ids, cache, allLogits: true);
+            var logits = (Tensor<float>)_worker.PeekOutput(_logits);
+            int vocab = logits.shape[-1];
+            using Tensor<float> cpu = sync ? logits.ReadbackAndClone() : await logits.ReadbackAndCloneAsync();
+            return SplitRows(cpu, ids.Length, vocab);
+        }
+
+        private static float[][] SplitRows(Tensor<float> logits, int count, int vocab) {
+            var all = logits.AsReadOnlySpan();
+            var rows = new float[count][];
+            for (int i = 0; i < count; i++) {
+                rows[i] = all.Slice(i * vocab, vocab).ToArray();
+            }
+            return rows;
+        }
+
+        /// <summary>
         /// Schedules the runs of the model on <paramref name="ids"/>, in chunks of
         /// <paramref name="prefillChunkSize"/> tokens, or in one run if it is null. Before it schedules the next chunk, it waits until the GPU has run the chunk before: the buffers that a
         /// run frees stay in GPU memory until the GPU has run the work that uses them, and the attention of each
         /// chunk needs larger ones. From the second chunk on, the cache outputs of a <see cref="DynamicCache"/> have
         /// buffers of the whole length (<see cref="ReserveCache"/>). A <see cref="StaticCache"/> has them already.
         /// </summary>
+        /// <param name="sequenceLength">The length of the sequence that the prompt is part of, if it is longer than the
+        /// cache and <paramref name="ids"/> (see <see cref="SequenceLengthInput"/>).</param>
         /// <returns>The logits of the last chunk, on the device of the worker.</returns>
         private async Task<Tensor<float>> PrefillAsync(IReadOnlyList<int> ids, Cache cache, int? prefillChunkSize, bool sync,
-            CancellationToken cancellationToken) {
+            CancellationToken cancellationToken, int sequenceLength = 0) {
             if (prefillChunkSize <= 0) {
                 throw new ArgumentOutOfRangeException(nameof(prefillChunkSize), prefillChunkSize, "The chunk size must be positive.");
             }
             int total = cache.GetSeqLength() + ids.Count;
+            int length = Math.Max(total, sequenceLength);
             int chunk = prefillChunkSize ?? Math.Max(ids.Count, 1);
             bool reserved = false;
             try {
                 for (int start = 0; start + chunk < ids.Count; start += chunk) {
                     cancellationToken.ThrowIfCancellationRequested();
-                    Run(ids.Skip(start).Take(chunk).ToArray(), cache, total);
+                    Run(ids.Skip(start).Take(chunk).ToArray(), cache, length);
                     reserved = reserved || cache is DynamicCache dynamic && ReserveCache(dynamic, total);
                     await WaitForGpuAsync(_worker.PeekOutput(_logits), sync);
                 }
                 cancellationToken.ThrowIfCancellationRequested();
                 int last = (ids.Count - 1) / chunk * chunk;
-                Run(last == 0 && ids is int[] all ? all : ids.Skip(last).ToArray(), cache, total);
+                Run(last == 0 && ids is int[] all ? all : ids.Skip(last).ToArray(), cache, length);
             } finally {
                 if (reserved) {
                     for (int i = 0; i < _presentOutputs.Length; i++) {
@@ -344,16 +387,18 @@ namespace Doji.AI.Transformers {
         /// </summary>
         /// <param name="sequenceLength">The length of the sequence that this run is part of, if it is longer than
         /// the cache and <paramref name="ids"/>: the length of the whole prompt for a chunk of it.</param>
-        private void Run(int[] ids, Cache cache, int sequenceLength = 0) {
+        /// <param name="allLogits">Whether the model outputs the logits of all tokens of the run, not only of the last
+        /// one. Needs <see cref="SupportsLogitsIndices"/>.</param>
+        private void Run(int[] ids, Cache cache, int sequenceLength = 0, bool allLogits = false) {
             using var inputIds = new Tensor<int>(new TensorShape(1, ids.Length), ids);
-            Run(inputIds, cache, sequenceLength);
+            Run(inputIds, cache, sequenceLength, allLogits);
         }
 
-        /// <inheritdoc cref="Run(int[], Cache)"/>
+        /// <inheritdoc cref="Run(int[], Cache, int, bool)"/>
         /// <param name="inputIds">The token ids, shape (1, tokens). They can be on the GPU, for example the token
         /// that <see cref="GpuSampler"/> picked.</param>
-        private void Run(Tensor<int> inputIds, Cache cache, int sequenceLength = 0) {
-            var inputs = SetInputs(inputIds, cache, sequenceLength);
+        private void Run(Tensor<int> inputIds, Cache cache, int sequenceLength = 0, bool allLogits = false) {
+            var inputs = SetInputs(inputIds, cache, sequenceLength, allLogits);
             try {
                 if (_commandBuffer != null) {
                     // In parts of LayersPerSubmission layers, each its own GPU submission: Windows resets the GPU when
@@ -374,7 +419,7 @@ namespace Doji.AI.Transformers {
         }
 
         /// <summary>
-        /// Schedules one run of the model as <see cref="Run(Tensor{int}, Cache)"/> does, in parts: each
+        /// Schedules one run of the model as <see cref="Run(Tensor{int}, Cache, int, bool)"/> does, in parts: each
         /// <c>MoveNext</c> schedules layers until <paramref name="endPart"/> returns true. The run is done, and the
         /// cache has the new keys and values, when <c>MoveNext</c> returns false.
         /// </summary>
@@ -411,12 +456,15 @@ namespace Doji.AI.Transformers {
         /// a <see cref="StaticCache"/>, with 0 for the free ones.
         /// </remarks>
         /// <returns>The input tensors that this method made, to dispose after the run is scheduled.</returns>
-        private List<Tensor> SetInputs(Tensor<int> inputIds, Cache cache, int sequenceLength) {
+        private List<Tensor> SetInputs(Tensor<int> inputIds, Cache cache, int sequenceLength, bool allLogits = false) {
             int count = inputIds.shape[1];
             int past = cache.GetSeqLength();
             int total = past + count;
             if (cache.FixedLength != null && _cachePosition < 0) {
                 throw new NotSupportedException($"This model has no {CachePositionInput} input, so it runs with a DynamicCache only.");
+            }
+            if (allLogits && _logitsIndices < 0) {
+                throw new NotSupportedException($"This model has no {LogitsIndicesInput} input, so it outputs the logits of the last token only.");
             }
             cache.Prepare(count, _worker.backendType);
             var made = new List<Tensor>();
@@ -431,6 +479,9 @@ namespace Doji.AI.Transformers {
             }
             if (_cachePosition >= 0) {
                 Input(_cachePosition, Enumerable.Range(past, count).ToArray());
+            }
+            if (_logitsIndices >= 0) {
+                Input(_logitsIndices, allLogits ? Enumerable.Range(0, count).ToArray() : new[] { count - 1 });
             }
             int keys = cache.FixedLength ?? total;
             var mask = new int[keys];

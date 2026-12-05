@@ -65,6 +65,23 @@ namespace Doji.AI.Transformers {
         [JsonProperty("prefill_chunk_size")]
         public int? PrefillChunkSize { get; set; } = DefaultPrefillChunkSize;
 
+        /// <summary>
+        /// The number of draft tokens of prompt lookup decoding, as in transformers: each step looks up the last
+        /// tokens earlier in the sequence, takes the tokens that followed them as a draft, and checks the draft in one
+        /// run of the model. Null turns it off. Greedy decoding only, with a <see cref="StaticCache"/> of a model
+        /// that can output the logits of all positions of a run (the models of <c>FromGguf</c> without linear
+        /// attention layers). The tokens are those of greedy decoding without it.
+        /// </summary>
+        [JsonProperty("prompt_lookup_num_tokens")]
+        public int? PromptLookupNumTokens { get; set; }
+
+        /// <summary>
+        /// The longest n-gram that prompt lookup decoding looks up (<see cref="PromptLookupNumTokens"/>). Null uses 2,
+        /// the default of transformers.
+        /// </summary>
+        [JsonProperty("max_matching_ngram_size")]
+        public int? MaxMatchingNgramSize { get; set; }
+
         [JsonProperty("temperature")]
         public float Temperature { get; set; } = 1f;
 

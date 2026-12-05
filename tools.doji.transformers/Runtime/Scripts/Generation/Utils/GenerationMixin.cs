@@ -58,6 +58,10 @@ namespace Doji.AI.Transformers {
                 throw new ArgumentException($"The static cache has {fixedCache.MaxCacheLen} positions, fewer than the {maxLength - 1} that this generation needs. Create a larger cache.", nameof(userCache));
             }
             streamer?.Put(inputIds);
+            if (config.PromptLookupNumTokens is int draftTokens && config.UseCache) {
+                return await GenerateWithPromptLookupAsync(ids, maxLength, draftTokens, config, processors, stoppingCriteria, streamer,
+                    sync, cancellationToken, userCache);
+            }
             if (_worker.backendType == BackendType.GPUCompute && config.UseCache) {
                 return await GenerateOnGpuAsync(ids, maxLength, config, stoppingCriteria, streamer, random, sync, cancellationToken, userCache);
             }
@@ -142,6 +146,120 @@ namespace Doji.AI.Transformers {
             }
             cache.Tokens.Clear();
             cache.Tokens.AddRange(ids.Take(length));
+        }
+
+        /// <summary>
+        /// Greedy decoding with prompt lookup, as transformers' assisted generation with a
+        /// <c>PromptLookupCandidateGenerator</c>. Each step drafts the tokens that followed the last n-gram earlier in
+        /// the sequence (<see cref="PromptLookupCandidates"/>), runs the last token and the draft in one run, keeps
+        /// the draft tokens that greedy decoding picks too, and adds the token that greedy decoding picks after them.
+        /// The cache then drops the keys and values of the rejected draft tokens (<see cref="Cache.TryCrop"/>).
+        /// </summary>
+        private async Task<int[]> GenerateWithPromptLookupAsync(List<int> ids, int maxLength, int draftTokens, GenerationConfig config,
+            LogitsProcessorList processors, StoppingCriteriaList stoppingCriteria, BaseStreamer streamer, bool sync,
+            CancellationToken cancellationToken, Cache userCache) {
+            Cache cache = null;
+            try {
+                if (draftTokens <= 0) {
+                    throw new ArgumentOutOfRangeException(nameof(config), draftTokens, "prompt_lookup_num_tokens must be positive.");
+                }
+                if (config.DoSample) {
+                    throw new NotSupportedException("Prompt lookup decoding supports greedy decoding only. Set `do_sample` to false.");
+                }
+                if (!SupportsLogitsIndices) {
+                    throw new NotSupportedException($"Prompt lookup decoding needs a model with the {LogitsIndicesInput} input, as the models of FromGguf have.");
+                }
+                cache = userCache ?? CreateStaticCache(maxLength - 1);
+                if (!cache.CanCrop) {
+                    throw new NotSupportedException("Prompt lookup decoding needs a StaticCache of a model without linear attention layers.");
+                }
+                int ngram = config.MaxMatchingNgramSize ?? 2;
+                ReusePrefix(cache, ids);
+                while (ids.Count < maxLength) {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (RecomputesCache(ids.Count, cache.GetSeqLength())) {
+                        cache.Clear();
+                    }
+                    // The tokens before the last one, as the prompt is read without a draft.
+                    int past = cache.GetSeqLength();
+                    if (ids.Count - 1 > past) {
+                        await PrefillAsync(ids.GetRange(past, ids.Count - 1 - past), cache, config.PrefillChunkSize, sync, cancellationToken,
+                            sequenceLength: ids.Count);
+                    }
+                    int limit = Math.Min(draftTokens, maxLength - ids.Count - 1);
+                    if (RecomputeCacheAtLength is int at && ids.Count < at) {
+                        // LongRoPE picks its factors from the length of the run: the draft stays in the short ones.
+                        limit = Math.Min(limit, at - 1 - ids.Count);
+                    }
+                    var draft = PromptLookupCandidates(ids, ngram, limit);
+                    var run = new int[draft.Count + 1];
+                    run[0] = ids[^1];
+                    draft.CopyTo(run, 1);
+                    float[][] rows = await ForwardAllAsync(run, cache, sync);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    bool done = false;
+                    for (int j = 0; j < rows.Length; j++) {
+                        processors.Process(ids, rows[j]);
+                        int next = ArgMax(rows[j]);
+                        ids.Add(next);
+                        streamer?.Put(new[] { next });
+                        if (stoppingCriteria.IsDone(ids)) {
+                            done = true;
+                            break;
+                        }
+                        if (j == draft.Count || next != draft[j]) {
+                            break;
+                        }
+                    }
+                    // The cache holds the whole draft: keep the tokens before the last one.
+                    cache.TryCrop(Math.Min(cache.GetSeqLength(), ids.Count - 1));
+                    if (done) {
+                        break;
+                    }
+                }
+            } catch {
+                userCache?.Clear();
+                throw;
+            } finally {
+                if (userCache == null) {
+                    cache?.Dispose();
+                } else {
+                    KeepTokens(userCache, ids);
+                }
+                streamer?.End();
+            }
+            return ids.ToArray();
+        }
+
+        /// <summary>
+        /// The draft of prompt lookup decoding, as <c>PromptLookupCandidateGenerator.get_candidates</c> of
+        /// transformers: for n-grams from <paramref name="maxNgramSize"/> tokens down to 1, the first earlier place
+        /// where the last n tokens of <paramref name="ids"/> occur, and up to <paramref name="numTokens"/> tokens that
+        /// follow it. Empty if there is none.
+        /// </summary>
+        internal static List<int> PromptLookupCandidates(IReadOnlyList<int> ids, int maxNgramSize, int numTokens) {
+            var draft = new List<int>();
+            if (numTokens <= 0) {
+                return draft;
+            }
+            for (int n = Math.Min(maxNgramSize, ids.Count - 1); n > 0; n--) {
+                int ngram = ids.Count - n;
+                for (int i = 0; i + n < ids.Count; i++) {
+                    bool match = true;
+                    for (int k = 0; k < n && match; k++) {
+                        match = ids[i + k] == ids[ngram + k];
+                    }
+                    if (!match) {
+                        continue;
+                    }
+                    int end = Math.Min(i + n + numTokens, ids.Count);
+                    for (int t = i + n; t < end; t++) {
+                        draft.Add(ids[t]);
+                    }
+                    return draft;
+                }
+            }
+            return draft;
         }
 
         /// <summary>
