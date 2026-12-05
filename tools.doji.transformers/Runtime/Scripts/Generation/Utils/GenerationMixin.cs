@@ -195,12 +195,19 @@ namespace Doji.AI.Transformers {
                     var run = new int[draft.Count + 1];
                     run[0] = ids[^1];
                     draft.CopyTo(run, 1);
-                    float[][] rows = await ForwardAllAsync(run, cache, sync);
+                    // Without logits processors, the argmax runs on the device and only the tokens are read back.
+                    int[] best = processors.Count == 0 ? await ForwardArgMaxAsync(run, cache, sync) : null;
+                    float[][] rows = best == null ? await ForwardAllAsync(run, cache, sync) : null;
                     cancellationToken.ThrowIfCancellationRequested();
                     bool done = false;
-                    for (int j = 0; j < rows.Length; j++) {
-                        processors.Process(ids, rows[j]);
-                        int next = ArgMax(rows[j]);
+                    for (int j = 0; j < run.Length; j++) {
+                        int next;
+                        if (best != null) {
+                            next = best[j];
+                        } else {
+                            processors.Process(ids, rows[j]);
+                            next = ArgMax(rows[j]);
+                        }
                         ids.Add(next);
                         streamer?.Put(new[] { next });
                         if (stoppingCriteria.IsDone(ids)) {

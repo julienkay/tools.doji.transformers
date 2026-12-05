@@ -287,6 +287,27 @@ namespace Doji.AI.Transformers {
             return SplitRows(cpu, ids.Length, vocab);
         }
 
+        private Worker _argMax;
+
+        /// <summary>
+        /// Runs <paramref name="ids"/> as <see cref="ForwardAllAsync"/> does, and returns the token with the highest
+        /// logit at each position, as greedy decoding without logits processors picks it. The argmax runs on the
+        /// device of the model, so only the token ids are read back.
+        /// </summary>
+        internal async Task<int[]> ForwardArgMaxAsync(int[] ids, Cache cache, bool sync) {
+            Run(ids, cache, allLogits: true);
+            var logits = (Tensor<float>)_worker.PeekOutput(_logits);
+            if (_argMax == null) {
+                var graph = new FunctionalGraph();
+                var input = graph.AddInput<float>(new DynamicTensorShape(1, -1, logits.shape[-1]));
+                _argMax = new Worker(graph.Compile(Functional.ArgMax(input, -1)), _worker.backendType);
+            }
+            _argMax.Schedule(logits);
+            var tokens = (Tensor<int>)_argMax.PeekOutput();
+            using Tensor<int> cpu = sync ? tokens.ReadbackAndClone() : await tokens.ReadbackAndCloneAsync();
+            return cpu.DownloadToArray();
+        }
+
         private static float[][] SplitRows(Tensor<float> logits, int count, int vocab) {
             var all = logits.AsReadOnlySpan();
             var rows = new float[count][];
@@ -528,8 +549,10 @@ namespace Doji.AI.Transformers {
             _disposed = true;
             try {
                 _sampler?.Dispose();
+                _argMax?.Dispose();
             } finally {
                 _sampler = null;
+                _argMax = null;
                 try {
                     _worker?.Dispose();
                 } finally {

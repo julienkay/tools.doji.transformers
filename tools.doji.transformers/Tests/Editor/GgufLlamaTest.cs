@@ -220,10 +220,10 @@ namespace Doji.AI.Transformers.Editor.Tests {
         /// to look up, and the LongRoPE model crosses its original context during the generation.
         /// </summary>
         [Test]
-        public void GreedyGeneration_WithPromptLookup_MatchesGreedyDecoding([Values(1, 2)] int ngram) {
+        public void GreedyGeneration_WithPromptLookup_MatchesGreedyDecoding([Values(1, 2)] int ngram, [Values(1f, 1.1f)] float penalty) {
             int[] prompt = _prompt.Concat(_prompt).ToArray();
-            var greedy = new GenerationConfig { MaxNewTokens = 24, CacheImplementation = "static" };
-            var lookup = new GenerationConfig { MaxNewTokens = 24, PromptLookupNumTokens = 5, MaxMatchingNgramSize = ngram };
+            var greedy = new GenerationConfig { MaxNewTokens = 24, CacheImplementation = "static", RepetitionPenalty = penalty };
+            var lookup = new GenerationConfig { MaxNewTokens = 24, PromptLookupNumTokens = 5, MaxMatchingNgramSize = ngram, RepetitionPenalty = penalty };
             Assert.That(_model.Generate(prompt, lookup), Is.EqualTo(_model.Generate(prompt, greedy)));
         }
 
