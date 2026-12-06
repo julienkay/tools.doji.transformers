@@ -38,7 +38,7 @@ The idea needs a run of a few tokens to cost about the same as a run of one. At 
 
 sentis-utils now has kernels for 2 to 16 rows that read each weight block once for all rows (see `internal-docs/block-quant.md` there).
 
-![Time of one model run against the tokens in the run: the old kernels cost 47 ms from 8 tokens on, the new ones 18 to 26 ms, far below the same tokens one by one](images/prompt-lookup/2-run-cost.webp)
+![Time of one run of Llama-3.2-1B Q8_0 against the tokens in the run: the old kernels cost 47 ms from 8 tokens on, the new ones 18 to 26 ms, far below the same tokens one by one](images/prompt-lookup/2-run-cost.webp)
 
 One run of the model with a static cache, median of 30 runs, in ms:
 
