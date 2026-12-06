@@ -37,6 +37,40 @@ The two caches can have similar peak VRAM when the static capacity is close to t
 
 See [how to reuse a cache between turns](generating-text.md#reuse-the-cache-between-turns).
 
+## Faster replies that repeat the prompt
+
+Some replies copy large parts of the prompt: a code edit, a rewrite of a paragraph, an answer that quotes names or numbers from a document. For these, **prompt lookup decoding** can make decode about twice as fast. It is off by default, because it makes most other replies slower.
+
+How it works: the model guesses the next few tokens by finding the last tokens of the text earlier in the prompt, and copying what came after them. One run of the model then checks all the guesses at once. Checking a few tokens costs about as much as generating one, so each correct guess saves a run. The model keeps only the guesses it would have chosen anyway, so the reply is exactly the same as without prompt lookup.
+
+Turn it on with `PromptLookupNumTokens`, the most tokens to guess per step. transformers calls the same setting `prompt_lookup_num_tokens`.
+
+```csharp
+var config = new GenerationConfig {
+    MaxNewTokens = 256,
+    PromptLookupNumTokens = 10,
+};
+int[] ids = model.Generate(prompt, config);
+```
+
+`MaxMatchingNgramSize` (default 2) sets how many of the last tokens the model looks up.
+
+When to use it:
+
+- Use it when the reply is mostly text from the prompt. In our tests, a code edit was decoded about twice as fast.
+- Don't use it for free chat. The guesses are mostly wrong, and each wrong guess costs more than a normal step. In our tests, chat replies were decoded 15 to 35 percent slower.
+- Measure your own prompts with and without it. The gain depends on how much of the reply repeats the prompt.
+
+Requirements:
+
+- Greedy decoding only: `DoSample` must be false. Prompt lookup throws an exception with sampling.
+- GGUF files loaded with `FromGguf`, of the architectures `llama`, `qwen2`, `qwen3` and `phi3`. ONNX and `.sentis` models are not supported, and neither is Qwen3.5.
+- A static cache. Without a `cache` argument, generation creates one. If you pass your own cache, create it with `model.CreateStaticCache(capacity)`.
+
+## Short runs of a few tokens
+
+A run of a few tokens (up to 16) costs little more than a run of one, because the model reads its weights once for all of them. This is automatic and needs no setting. It is what makes prompt lookup decoding pay off.
+
 ## Example measurements
 
 | Model file | Wait for first token | Decode speed | Peak extra VRAM |

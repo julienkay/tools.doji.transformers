@@ -47,6 +47,7 @@ Model publishers can supply their own generation defaults in `generation_config.
 | `DoSample` | Sampling lets the model choose among likely next tokens. Greedy decoding chooses the most likely token each time. |
 | `Temperature` | With sampling enabled, lower values make likely choices more dominant. Higher values allow more variety. |
 | `TopK` and `TopP` | Limit the choices when sampling. Start with the settings the model's publisher provides. |
+| `PromptLookupNumTokens` | Speeds up greedy replies that repeat the prompt, such as code edits. The reply does not change. See [faster replies that repeat the prompt](performance.md#faster-replies-that-repeat-the-prompt). |
 
 Some chat templates also accept model-specific options. For example, Qwen3 templates can read `enable_thinking` from the `kwargs` argument of `ApplyChatTemplate`. See the model's documentation for the options its template supports.
 

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Added
 
+- `GenerationConfig.PromptLookupNumTokens` turns on prompt lookup decoding for greedy generation, as transformers' `prompt_lookup_num_tokens`. The model guesses the next tokens from earlier text and checks them in one run. The reply does not change. This makes replies that repeat the prompt (code edits, quotes) faster, and other replies slower. It needs a GGUF model of the architecture `llama`, `qwen2`, `qwen3` or `phi3`. `MaxMatchingNgramSize` sets how many of the last tokens it looks up.
+- `Generate` and `GenerateAsync` take a `cache` argument. With the cache of the last turn, generation reuses the part of the new prompt that the cache already holds. A `StaticCache` also drops the tokens after the part that matches.
 - `AutoModelForCausalLM.FromGguf` and `AutoTokenizer.FromGguf` load MiniCPM5 MoE GGUF files. Routed expert weights stay packed during inference.
 - The Text Generation sample shows a Thinking… status during reasoning and keeps the trace in a collapsed Reasoning foldout.
 - Open **Window > AI > Text Generation** to chat in the Editor with a model from AI Model Hub.
