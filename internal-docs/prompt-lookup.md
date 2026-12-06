@@ -1,25 +1,53 @@
 # Prompt lookup decoding (internal notes)
 
-## What it does
+## The idea
 
-`GenerationConfig.PromptLookupNumTokens` turns on prompt lookup decoding for greedy generation. Each step looks up the last n tokens (up to `MaxMatchingNgramSize`, 2 by default) earlier in the sequence, and takes the tokens that followed them as a draft. One run of the model reads the last token and the draft. Generation keeps the draft tokens that greedy decoding picks too, adds the token that greedy decoding picks after them, and drops the keys and values of the rest from the cache. The tokens are those of greedy decoding without it.
+A language model writes one token per run, and each run reads all the weights. Prompt lookup decoding guesses several next tokens for free and lets one run check them all. A run of a few tokens costs about as much as a run of one, so each correct guess saves a run.
 
-## Similar approach
+The guess comes from the text so far. Take the last 1 or 2 tokens, find the same tokens earlier in the prompt or the answer, and copy the tokens that came after them. This works well when the answer repeats the prompt: a code edit, a quote, a summary with names. It works badly for a free chat answer.
 
-transformers' **assisted generation** with `prompt_lookup_num_tokens` (`PromptLookupCandidateGenerator`). `PreTrainedModel.PromptLookupCandidates` is a port of its `get_candidates`. vLLM calls it n-gram speculative decoding.
+The output does not change. Generation keeps a guessed token only if greedy decoding picks the same token, so the tokens are those of greedy decoding without the guess.
 
-## How it works
+## Where the concepts come from
 
-- **Logits of all positions.** The GGUF graphs of the Llama family take an input `logits_indices`: the positions of the run whose logits the head computes. A normal run sets the last position, as `logits_to_keep=1` in transformers. A run that checks a draft sets all positions (`ForwardAllAsync`, `ForwardArgMaxAsync`).
-- **Dropping rejected tokens.** Only a `StaticCache` can drop tokens (`Cache.TryCrop`): it moves its length back, and the next run writes over the positions. A `DynamicCache` and the states of linear attention layers (Qwen3.5) cannot, so prompt lookup needs a `StaticCache` of a model without linear attention layers.
-- **ArgMax on the device.** Without logits processors, an ArgMax worker picks the token of each position on the device, so a check reads back only the token ids. With processors (repetition penalty, `min_new_tokens`), the logits of all positions are read back and processed on the CPU.
-- **LongRoPE.** The factors depend on the length of the run. The draft is cut so that a run stays below the original context while the sequence is below it, and the tokens before the last one are read with the length of the whole sequence (`PrefillAsync(sequenceLength)`).
+| Here | Origin |
+|---|---|
+| Prompt lookup decoding | Apoorv Saxena, *prompt-lookup-decoding* (2023). In transformers: `prompt_lookup_num_tokens` in `generate`, implemented by `PromptLookupCandidateGenerator`. vLLM calls it n-gram speculative decoding. |
+| Check a draft in one run, keep the matching tokens | Speculative decoding (Leviathan et al., *Fast Inference from Transformers via Speculative Decoding*, 2023). transformers calls it assisted generation. |
+| `GenerationConfig.PromptLookupNumTokens`, `MaxMatchingNgramSize` | transformers `prompt_lookup_num_tokens` and `max_matching_ngram_size` (default 2). |
+| `PreTrainedModel.PromptLookupCandidates` | A port of `PromptLookupCandidateGenerator.get_candidates`. |
+| `logits_indices` input of the GGUF graphs | transformers `logits_to_keep`: compute the head only for the positions you need. |
+| `Cache.TryCrop` | transformers `DynamicCache.crop`, which assisted generation calls to drop rejected tokens. |
+| Few-row BlockQuant kernels (sentis-utils) | llama.cpp `mul_mat_vec_q` ("MMVQ"), which multiplies a quantized matrix with up to 8 vectors at once. |
+
+## How it works here
+
+- **Draft.** Each step looks up the last n tokens (n from `MaxMatchingNgramSize` down to 1) earlier in the sequence and takes up to `PromptLookupNumTokens` tokens that followed them.
+- **Check.** One run reads the last token and the draft. The graph returns the logits of every position of the run, not only the last one (`logits_indices` set to all positions, `ForwardAllAsync` and `ForwardArgMaxAsync`). Generation keeps the draft tokens up to the first one that greedy decoding would not pick, and adds the token that greedy decoding picks after them.
+- **Undo the rejected tokens.** The cache holds the keys and values of the rejected tokens too. Only a `StaticCache` can drop them: it moves its length back, and the next run writes over those positions. Difference from transformers: there, `DynamicCache.crop` works too. Here a `DynamicCache` cannot crop, and neither can the states of linear attention layers (Qwen3.5), so prompt lookup needs a `StaticCache` and a model without linear attention.
+- **Pick the tokens on the GPU.** Without logits processors, an ArgMax runs on the GPU, so a check reads back only the token ids, not the logits of all positions. With processors (repetition penalty, `min_new_tokens`), the logits are read back and processed on the CPU.
+- **LongRoPE (Phi-3).** The rotary factors depend on the length of the sequence. The draft is cut so that a run stays below the original context length while the sequence is below it, and the tokens before the last one are read with the length of the whole sequence (`PrefillAsync(sequenceLength)`).
 
 Not supported: sampling, ONNX and `.sentis` models (their graphs have no `logits_indices`), Qwen3.5.
 
+## Why the first version was not faster
+
+The idea needs a run of a few tokens to cost about the same as a run of one. At first it did not: the quantized matrix products of sentis-utils (`BlockQuant.MatMul`) for 2 to 16 rows were 2.5 to 9 times slower than for one row. The kernel for 2 to 7 rows read the input inefficiently, and the kernel for 8 or more rows was built for long prompts and kept most of the GPU idle on a few rows. So checking 10 guessed tokens cost about as much as writing them one by one, and prompt lookup only lost time.
+
+sentis-utils now has kernels for 2 to 16 rows that read each weight block once for all rows (see `internal-docs/block-quant.md` there). One run of the model with a static cache, median of 30 runs, in ms:
+
+| Model | 1 token | 2 | 4 | 8 | 11 | 16 |
+|---|---|---|---|---|---|---|
+| Llama-3.2-1B Q8_0, before | 12.6 | 20.0 | 20.3 | 47.1 | 47.4 | 47.4 |
+| Llama-3.2-1B Q8_0, after | 9.3 | 10.0 | 11.6 | 17.7 | 22.6 | 25.5 |
+| Phi-3.5-mini Q8_0, before | 23.1 | 49.2 | 52.3 | 106.9 | 103.3 | 106.4 |
+| Phi-3.5-mini Q8_0, after | 26.8 | 29.0 | 29.8 | 45.1 | 59.7 | 68.9 |
+
+The one-token kernel did not change; its differences are noise. A check of 11 tokens still costs about 2.4 times one token: the output head (128256 rows for Llama) and attention grow with the number of tokens.
+
 ## Result
 
-Measured on 2026-12-06 with sync `Generate` in a headless Editor (PlayMode test), Unity 6000.6.4f1, D3D12, RTX 3060 (12 GB), 128 greedy tokens, draft of up to 10 tokens. Tokens per second after the prompt, before and after the few-row BlockQuant kernels of sentis-utils (branch `few-row-blockquant`):
+Measured on 2026-12-06 with sync `Generate` in a headless Editor (PlayMode test), Unity 6000.6.4f1, D3D12, RTX 3060 (12 GB), 128 greedy tokens, draft of up to 10 tokens. Tokens per second after the prompt, before and after the few-row kernels:
 
 | Model | Prompt | Greedy | Prompt lookup, before | Prompt lookup, after |
 |---|---|---|---|---|
@@ -29,17 +57,7 @@ Measured on 2026-12-06 with sync `Generate` in a headless Editor (PlayMode test)
 | Phi-3.5-mini-instruct Q8_0 | rewrite a code snippet | 43–47 | 44–46 | 80–81 |
 
 - The tokens were the same as greedy decoding in every run.
-- Before the ArgMax on the device, reading back the logits of all draft positions cut the code-rewrite case of Llama-3.2-1B to 76 tokens/s.
-- Before: a run that checked a draft cost about as much as decoding its tokens one by one. The BlockQuant matrix products for 2 to 7 rows were 2.5 to 5 times slower than for one row, and the tiled kernels for 8 or more rows were 5 to 9 times slower. The new kernels read each weight block once for up to 16 rows.
-- One run of the model with a static cache, median of 30 (ms), before and after:
-
-  | Model | 1 token | 2 | 4 | 8 | 11 | 16 |
-  |---|---|---|---|---|---|---|
-  | Llama-3.2-1B Q8_0, before | 12.6 | 20.0 | 20.3 | 47.1 | 47.4 | 47.4 |
-  | Llama-3.2-1B Q8_0, after | 9.3 | 10.0 | 11.6 | 17.7 | 22.6 | 25.5 |
-  | Phi-3.5-mini Q8_0, before | 23.1 | 49.2 | 52.3 | 106.9 | 103.3 | 106.4 |
-  | Phi-3.5-mini Q8_0, after | 26.8 | 29.0 | 29.8 | 45.1 | 59.7 | 68.9 |
-
-  A check of 11 tokens still costs about 2.4 times one step: the head (128256 rows for Llama) and attention grow with the rows.
-- A chat answer repeats little of the prompt, so most drafts are rejected and each costs more than one step. Prompt lookup pays off when the answer copies the prompt (code edits, quotes, summaries with names). A draft length that adapts to the acceptance rate could cut the loss on chat; not done.
+- When the answer copies the prompt, prompt lookup is about twice as fast as greedy decoding.
+- On a chat answer, most guesses are wrong, and each wrong guess costs more than one plain step. Prompt lookup is then slower than greedy decoding. A draft length that grows after accepted tokens and shrinks after rejected ones could cut this loss (transformers does this for assistant models with `num_assistant_tokens_schedule="heuristic"`); not done.
+- Before the ArgMax on the GPU, reading back the logits of all draft positions cut the code-rewrite case of Llama-3.2-1B to 76 tokens/s.
 - Not measured: `GenerateAsync` in Play mode, where each check also waits for a readback of the tokens before the next draft, and larger models.
