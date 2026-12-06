@@ -2,6 +2,8 @@
 
 ## The idea
 
+![Prompt lookup decoding: the last 2 tokens are found in the prompt, the 10 tokens after them are the guess, and one run keeps 6 of them plus the model's own token](images/prompt-lookup/1-idea.webp)
+
 A language model writes one token per run, and each run reads all the weights. Prompt lookup decoding guesses several next tokens for free and lets one run check them all. A run of a few tokens costs about as much as a run of one, so each correct guess saves a run.
 
 The guess comes from the text so far. Take the last 1 or 2 tokens, find the same tokens earlier in the prompt or the answer, and copy the tokens that came after them. This works well when the answer repeats the prompt: a code edit, a quote, a summary with names. It works badly for a free chat answer.
@@ -34,7 +36,11 @@ Not supported: sampling, ONNX and `.sentis` models (their graphs have no `logits
 
 The idea needs a run of a few tokens to cost about the same as a run of one. At first it did not: the quantized matrix products of sentis-utils (`BlockQuant.MatMul`) for 2 to 16 rows were 2.5 to 9 times slower than for one row. The kernel for 2 to 7 rows read the input inefficiently, and the kernel for 8 or more rows was built for long prompts and kept most of the GPU idle on a few rows. So checking 10 guessed tokens cost about as much as writing them one by one, and prompt lookup only lost time.
 
-sentis-utils now has kernels for 2 to 16 rows that read each weight block once for all rows (see `internal-docs/block-quant.md` there). One run of the model with a static cache, median of 30 runs, in ms:
+sentis-utils now has kernels for 2 to 16 rows that read each weight block once for all rows (see `internal-docs/block-quant.md` there).
+
+![Time of one model run against the tokens in the run: the old kernels cost 47 ms from 8 tokens on, the new ones 18 to 26 ms, far below the same tokens one by one](images/prompt-lookup/2-run-cost.webp)
+
+One run of the model with a static cache, median of 30 runs, in ms:
 
 | Model | 1 token | 2 | 4 | 8 | 11 | 16 |
 |---|---|---|---|---|---|---|
@@ -46,6 +52,10 @@ sentis-utils now has kernels for 2 to 16 rows that read each weight block once f
 The one-token kernel did not change; its differences are noise. A check of 11 tokens still costs about 2.4 times one token: the output head (128256 rows for Llama) and attention grow with the number of tokens.
 
 ## Result
+
+![Tokens per second: prompt lookup with the few-row kernels is 1.8 to 1.9 times normal decoding on a code edit, and 0.7 to 0.8 times on chat](images/prompt-lookup/3-result.webp)
+
+The figures are made from `images/prompt-lookup/figures.html` with `render.py` next to it (headless Edge, WebP).
 
 Measured on 2026-12-06 with sync `Generate` in a headless Editor (PlayMode test), Unity 6000.6.4f1, D3D12, RTX 3060 (12 GB), 128 greedy tokens, draft of up to 10 tokens. Tokens per second after the prompt, before and after the few-row kernels:
 

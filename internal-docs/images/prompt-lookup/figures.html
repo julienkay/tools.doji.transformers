@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prompt Lookup Figures</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Source of the figures in internal-docs/prompt-lookup.md. Render with render.py; ?fig=1, 2 or 3 shows one figure. */
+:root {
+  --bg: #0E1217; --surface: #161B22; --fg: #E5E9EF; --muted: #98A3B3; --faint: #586373; --line: #2A323D;
+  --match: #2DB3AC; --match-soft: #143A39; --guess: #F0A23C; --guess-soft: #45311A;
+  --bad: #EE6A56; --bad-soft: #3D1F1B; --ok: #50BE74; --ok-soft: #173A24; --code-bg: #1C222B;
+  --f-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 var(--f-body); }
+.wrap { max-width: 920px; margin: 0 auto; padding: 24px 16px; display: grid; gap: 28px; }
+figure { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 24px 26px; display: grid; gap: 16px; }
+h2 { font: 600 1.3rem/1.2 var(--f-display); margin: 0; }
+.sub { color: var(--muted); font-size: 0.95rem; margin: -8px 0 0; max-width: 70ch; }
+.label { font: 500 0.72rem var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.step { display: grid; grid-template-columns: 28px 1fr; gap: 12px; align-items: start; }
+.num { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; font: 600 0.8rem var(--f-display); color: var(--muted); }
+.step > div { display: grid; gap: 8px; min-width: 0; }
+.toks { display: flex; flex-wrap: wrap; gap: 4px; font: 0.86rem var(--f-mono); align-items: center; }
+.t { padding: 2px 7px; border-radius: 5px; border: 1px solid var(--line); background: var(--code-bg); white-space: pre; }
+.t.m { border-color: var(--match); background: var(--match-soft); }
+.t.g { border-color: var(--guess); background: var(--guess-soft); }
+.t.ok { border-color: var(--ok); background: var(--ok-soft); }
+.t.bad { border-color: var(--bad); background: var(--bad-soft); }
+.t.drop { opacity: 0.35; text-decoration: line-through; }
+.t.new { border: 2px solid var(--fg); }
+.dots { color: var(--faint); font: 0.86rem var(--f-mono); padding: 0 4px; }
+.note { color: var(--muted); font-size: 0.88rem; }
+.note b { color: var(--fg); font-weight: 600; }
+.check { display: grid; grid-template-columns: 70px repeat(6, minmax(0, 1fr)) minmax(max-content, 1.6fr) repeat(3, minmax(0, 1fr)); gap: 4px 4px; font: 0.82rem var(--f-mono); align-items: center; }
+.check .rl { color: var(--muted); font: 500 0.7rem var(--f-mono); letter-spacing: 0.06em; text-transform: uppercase; }
+.check .t { text-align: center; padding: 3px 2px; }
+.mark { text-align: center; font: 600 0.9rem var(--f-display); }
+.mark.ok { color: var(--ok); } .mark.bad { color: var(--bad); } .mark.drop { color: var(--faint); }
+.result { display: flex; flex-wrap: wrap; gap: 10px 26px; align-items: baseline; border-top: 1px solid var(--line); padding-top: 14px; }
+.big { font: 700 2rem/1 var(--f-display); }
+.big.ok { color: var(--ok); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 0.85rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 14px; height: 14px; border-radius: 3px; display: inline-block; }
+svg text { font-family: var(--f-mono); fill: var(--muted); }
+svg .title { font-family: var(--f-display); fill: var(--fg); font-weight: 600; }
+.foot { color: var(--faint); font-size: 0.78rem; }
+body.one figure:not(.show) { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<!-- Figure 1: the idea -->
+<figure id="f1">
+  <h2>Prompt lookup decoding: guess from the prompt, check in one run</h2>
+  <p class="sub">Example: the user asks to rename <code>values</code> to <code>numbers</code> in a code snippet. The reply copies most of the prompt.</p>
+
+  <div class="step"><span class="num">1</span><div>
+    <span class="label">Reply so far: take the last 2 tokens</span>
+    <div class="toks"><span class="dots">… int best = numbers[0];</span><span class="t">⏎</span><span class="t m">for</span><span class="t m"> (int</span></div>
+  </div></div>
+
+  <div class="step"><span class="num">2</span><div>
+    <span class="label">Find them earlier in the prompt, copy what follows</span>
+    <div class="toks"><span class="dots">… int best = values[0];</span><span class="t">⏎</span><span class="t m">for</span><span class="t m"> (int</span><span class="t g"> i</span><span class="t g"> =</span><span class="t g"> 1</span><span class="t g">;</span><span class="t g"> i</span><span class="t g"> &lt;</span><span class="t g"> values</span><span class="t g">.</span><span class="t g">Length</span><span class="t g">;</span><span class="dots">…</span></div>
+    <span class="note">These 10 tokens are the <b>guess</b>. Finding them costs nothing: no model run.</span>
+  </div></div>
+
+  <div class="step"><span class="num">3</span><div>
+    <span class="label">One run of the model reads all 10 guesses at once</span>
+    <div class="check" id="check"></div>
+    <span class="note">For each position, the run gives the token the model would write there anyway. Keep the guesses up to the first one that differs, then take the model's own token. Drop the rest.</span>
+  </div></div>
+
+  <div class="result">
+    <span><span class="big ok">+7 tokens</span> <span class="note">from 1 run: 6 guesses + the model's own token</span></span>
+    <span class="note">Normal decoding: <b>1 token per run</b>. The reply is exactly the same, because only tokens the model would pick are kept.</span>
+  </div>
+</figure>
+
+<!-- Figure 2: cost of one run -->
+<figure id="f2">
+  <h2>Why it was not faster at first: a run of a few tokens cost too much</h2>
+  <p class="sub">The trick only pays if a run of several tokens costs about as much as a run of one. Writing one token reads all the weights; the arithmetic is small next to that. The old few-token kernels did not read each weight once for all tokens.</p>
+  <div class="legend">
+    <span><i class="sw" style="background:var(--bad)"></i>before (old kernels)</span>
+    <span><i class="sw" style="background:var(--match)"></i>after (few-row kernels)</span>
+    <span><i class="sw" style="height:0;border-top:2px dashed var(--muted);border-radius:0"></i>the same tokens one by one</span>
+  </div>
+  <svg id="runs" viewBox="0 0 860 330" width="100%" role="img" aria-label="Time of one model run against the number of tokens in the run"></svg>
+  <span class="foot">Llama-3.2-1B-Instruct Q8_0, one run with a static cache, median of 30. The one-token kernel did not change: its difference is run-to-run noise. RTX 3060, D3D12, Unity 6000.6.4f1, December 2026.</span>
+</figure>
+
+<!-- Figure 3: result -->
+<figure id="f3">
+  <h2>Result: twice as fast when the reply repeats the prompt</h2>
+  <p class="sub">The same 128 tokens in every run. On a free chat answer most guesses are wrong, and a wrong guess costs more than a normal step.</p>
+  <div class="legend">
+    <span><i class="sw" style="background:var(--faint)"></i>normal (greedy) decoding</span>
+    <span><i class="sw" style="background:var(--bad)"></i>prompt lookup, old kernels</span>
+    <span><i class="sw" style="background:var(--ok)"></i>prompt lookup, few-row kernels</span>
+  </div>
+  <svg id="speed" viewBox="0 0 860 430" width="100%" role="img" aria-label="Tokens per second with and without prompt lookup"></svg>
+  <span class="foot">Tokens per second after the prompt, guesses of up to 10 tokens. RTX 3060, D3D12, Unity 6000.6.4f1, December 2026.</span>
+</figure>
+
+</div>
+<script>
+const fig = new URLSearchParams(location.search).get("fig");
+if (fig) { document.body.classList.add("one"); document.getElementById("f" + fig).classList.add("show"); }
+const NS = "http://www.w3.org/2000/svg";
+function el(parent, name, attrs, text) {
+  const e = document.createElementNS(NS, name);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text !== undefined) e.textContent = text;
+  parent.appendChild(e);
+  return e;
+}
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+// Figure 1: guesses against the model's own tokens.
+const guess = [" i", " =", " 1", ";", " i", " <", " values", ".", "Length", ";"];
+const model = [" i", " =", " 1", ";", " i", " <", " numbers", "", "", ""];
+const check = document.getElementById("check");
+const add = (cls, text) => { const d = document.createElement("span"); d.className = cls; d.textContent = text; check.appendChild(d); };
+add("rl", "guess");
+guess.forEach((t, i) => add("t " + (i < 6 ? "ok" : i == 6 ? "bad" : "g drop"), t));
+add("rl", "model");
+model.forEach((t, i) => add(i < 6 ? "t" : i == 6 ? "t new" : "", i < 7 ? t : ""));
+add("rl", "");
+guess.forEach((t, i) => add("mark " + (i < 6 ? "ok" : i == 6 ? "bad" : "drop"), i < 6 ? "keep" : i == 6 ? "differs" : "drop"));
+
+// Figure 2: run time against tokens per run.
+{
+  const svg = document.getElementById("runs");
+  const n = [1, 2, 4, 8, 11, 16], before = [12.6, 20.0, 20.3, 47.1, 47.4, 47.4], after = [9.3, 10.0, 11.6, 17.7, 22.6, 25.5];
+  const x0 = 70, y0 = 280, w = 760, h = 250, max = 160;
+  const y = v => y0 - v / max * h;
+  for (const v of [0, 40, 80, 120, 160]) {
+    el(svg, "line", { x1: x0, x2: x0 + w, y1: y(v), y2: y(v), stroke: css("--line") });
+    el(svg, "text", { x: x0 - 10, y: y(v) + 4, "text-anchor": "end", "font-size": 12 }, v + " ms");
+  }
+  const slot = w / n.length, bw = 34;
+  // One by one: n runs of one token, the cost without the trick.
+  let pts = n.map((k, i) => [x0 + slot * (i + 0.5), y(Math.min(k * after[0], max))]);
+  el(svg, "polyline", { points: pts.map(p => p.join(",")).join(" "), fill: "none", stroke: css("--muted"), "stroke-width": 2, "stroke-dasharray": "6 5" });
+  n.forEach((k, i) => {
+    const cx = x0 + slot * (i + 0.5);
+    const one = k * after[0];
+    if (k > 2) el(svg, "text", { x: cx, y: Math.max(y(Math.min(one, max)) - 10, 18), "text-anchor": "middle", "font-size": 11 }, Math.round(one) + (one > max ? " ms ↑" : ""));
+    el(svg, "rect", { x: cx - bw - 2, y: y(before[i]), width: bw, height: y0 - y(before[i]), rx: 3, fill: css("--bad") });
+    el(svg, "rect", { x: cx + 2, y: y(after[i]), width: bw, height: y0 - y(after[i]), rx: 3, fill: css("--match") });
+    el(svg, "text", { x: cx - bw / 2 - 2, y: y(before[i]) - 6, "text-anchor": "middle", "font-size": 11, fill: css("--bad") }, before[i].toFixed(0));
+    el(svg, "text", { x: cx + bw / 2 + 2, y: y(after[i]) - 6, "text-anchor": "middle", "font-size": 11, fill: css("--match") }, after[i].toFixed(0));
+    el(svg, "text", { x: cx, y: y0 + 22, "text-anchor": "middle", "font-size": 13, fill: css("--fg") }, k);
+  });
+  el(svg, "text", { x: x0 + w / 2, y: y0 + 44, "text-anchor": "middle", "font-size": 12 }, "tokens in one run (1 = normal decoding, 11 = last token + 10 guesses)");
+}
+
+// Figure 3: tokens per second.
+{
+  const svg = document.getElementById("speed");
+  const rows = [
+    ["Llama-3.2-1B", "code edit", 95, 96, 176],
+    ["Llama-3.2-1B", "chat", 92, 44, 75],
+    ["Phi-3.5-mini", "code edit", 45, 45, 80],
+    ["Phi-3.5-mini", "chat", 43, 18, 29],
+  ];
+  const x0 = 200, w = 600, max = 200, bh = 22, gap = 4, group = 3 * bh + 2 * gap + 22;
+  const x = v => x0 + v / max * w;
+  for (const v of [0, 50, 100, 150, 200]) {
+    el(svg, "line", { x1: x(v), x2: x(v), y1: 6, y2: rows.length * group + 2, stroke: css("--line") });
+    el(svg, "text", { x: x(v), y: rows.length * group + 20, "text-anchor": "middle", "font-size": 12 }, v);
+  }
+  el(svg, "text", { x: x(100), y: rows.length * group + 40, "text-anchor": "middle", "font-size": 12 }, "tokens per second (higher is better)");
+  const colors = [css("--faint"), css("--bad"), css("--ok")];
+  rows.forEach((r, g) => {
+    const top = 10 + g * group;
+    el(svg, "text", { x: x0 - 14, y: top + 30, "text-anchor": "end", "font-size": 14, class: "title" }, r[1]);
+    el(svg, "text", { x: x0 - 14, y: top + 50, "text-anchor": "end", "font-size": 12 }, r[0]);
+    for (let j = 0; j < 3; j++) {
+      const yy = top + j * (bh + gap), v = r[2 + j];
+      el(svg, "rect", { x: x0, y: yy, width: x(v) - x0, height: bh, rx: 3, fill: colors[j] });
+      el(svg, "text", { x: x(v) + 8, y: yy + 16, "font-size": 12, fill: j == 2 ? css("--ok") : css("--muted") }, v + (j == 2 ? "  (" + (v / r[2]).toFixed(1) + "× normal)" : ""));
+    }
+  });
+}
+</script>
+</body>
+</html>
