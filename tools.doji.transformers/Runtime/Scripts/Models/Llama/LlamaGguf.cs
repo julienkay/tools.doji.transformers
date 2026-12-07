@@ -221,19 +221,9 @@ namespace Doji.AI.Transformers {
             if (ropeScale != 1f) {
                 (cos, sin) = (cos * ropeScale, sin * ropeScale);
             }
-            FunctionalTensor Rope(FunctionalTensor x, int count) {
-                var rotated = ropeDim == headDim ? x : x[.., .., .., ..ropeDim];
-                FunctionalTensor turned;
-                if (pairs) {
-                    // (x0, x1) of each pair becomes (-x1, x0).
-                    var pair = rotated.Reshape(new[] { 1, count, -1, ropeDim / 2, 2 });
-                    turned = F.Concat(new[] { -pair[.., .., .., .., 1..], pair[.., .., .., .., ..1] }, -1).Reshape(new[] { 1, count, -1, ropeDim });
-                } else {
-                    turned = F.Concat(new[] { -rotated[.., .., .., (ropeDim / 2)..], rotated[.., .., .., ..(ropeDim / 2)] }, -1);
-                }
-                var result = rotated * cos + turned * sin;
-                return ropeDim == headDim ? result : F.Concat(new[] { result, x[.., .., .., ropeDim..] }, -1);
-            }
+            // The transpose to (1, heads, tokens, headDim) and apply_rotary_pos_emb of transformers in one layer, as
+            // the rotary kernel of the Hugging Face kernels hub. With pairs, (x0, x1) of each pair becomes (-x1, x0).
+            FunctionalTensor Rope(FunctionalTensor x) => Attention.ApplyRotaryPosEmb(x, cos, sin, pairs);
 
             // A key is visible to a query at the same or a later position, and with a sliding window, to a query less
             // than the window after it. As the padding mask of transformers, a key with attention_mask 0 is not
@@ -271,8 +261,8 @@ namespace Doji.AI.Transformers {
                     q = F.RMSNorm(q, w.Weight(p + "attn_q_norm.weight"), eps);
                     k = F.RMSNorm(k, w.Weight(p + "attn_k_norm.weight"), eps);
                 }
-                q = Rope(q.Transpose(1, 2), heads);
-                k = Rope(k.Transpose(1, 2), kvHeads);
+                q = Rope(q);
+                k = Rope(k);
                 v = v.Reshape(new[] { 1, -1, kvHeads, headDim }).Transpose(1, 2);
                 var (keys, values) = (k, v);
                 if (past != null) {
