@@ -263,18 +263,21 @@ namespace Doji.AI.Transformers {
                 }
                 q = Rope(q);
                 k = Rope(k);
-                v = v.Reshape(new[] { 1, -1, kvHeads, headDim }).Transpose(1, 2);
-                var (keys, values) = (k, v);
+                FunctionalTensor keys, values;
                 if (past != null) {
-                    // As cache.update in transformers: after the cache, or at the positions of a static cache.
+                    // As cache.update in transformers: after the cache, or at the positions of a static cache. The
+                    // value goes in as the projection gives it, (1, tokens, kvHeads * headDim): the cache update
+                    // writes each head to its row, without the view and transpose(1, 2) layers.
                     keys = Attention.UpdateCache(past[2 * i], k, cachePosition);
                     values = Attention.UpdateCache(past[2 * i + 1], v, cachePosition);
                     presents.Add((keys, $"present.{i}.key"));
                     presents.Add((values, $"present.{i}.value"));
+                } else {
+                    (keys, values) = (k, v.Reshape(new[] { 1, -1, kvHeads, headDim }).Transpose(1, 2));
                 }
-                // Grouped-query attention: query head h reads key/value head h / (heads / kvHeads).
-                var attention = Attention.ScaledDotProductAttention(q, keys, values, mask, 1f / MathF.Sqrt(headDim));
-                attention = attention.Transpose(1, 2).Reshape(new[] { 1, -1, qSize });
+                // Grouped-query attention: query head h reads key/value head h / (heads / kvHeads). The output is
+                // (1, tokens, qSize), as transformers' attention output after transpose(1, 2) and the reshape.
+                var attention = Attention.ScaledDotProductAttention(q, keys, values, mask, 1f / MathF.Sqrt(headDim), mergeHeads: true);
                 if (miniCPM != null) {
                     attention *= F.Sigmoid(Linear(x, p + "attn_gate"));
                 }

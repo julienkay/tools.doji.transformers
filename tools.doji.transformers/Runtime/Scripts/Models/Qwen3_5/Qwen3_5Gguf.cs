@@ -184,15 +184,17 @@ namespace Doji.AI.Transformers {
                     var q = Rope(F.RMSNorm(qg[.., .., .., ..headDim], w.Weight(p + "attn_q_norm.weight"), eps).Transpose(1, 2));
                     var k = w.MatMul(x, p + "attn_k.weight").Reshape(new[] { 1, -1, kvHeads, headDim });
                     k = Rope(F.RMSNorm(k, w.Weight(p + "attn_k_norm.weight"), eps).Transpose(1, 2));
-                    var v = w.MatMul(x, p + "attn_v.weight").Reshape(new[] { 1, -1, kvHeads, headDim }).Transpose(1, 2);
+                    // (1, tokens, kvHeads * headDim): the cache update writes each head to its row.
+                    var v = w.MatMul(x, p + "attn_v.weight");
                     // As cache.update in transformers: after the cache, or at the positions of a static cache.
                     var keys = Attention.UpdateCache(past[2 * i], k, cachePosition);
                     var values = Attention.UpdateCache(past[2 * i + 1], v, cachePosition);
                     outputs.Add((keys, $"present.{i}.key"));
                     outputs.Add((values, $"present.{i}.value"));
                     // Grouped-query attention: query head h reads key/value head h / (heads / kvHeads).
-                    var attention = Attention.ScaledDotProductAttention(q, keys, values, mask, 1f / MathF.Sqrt(headDim));
-                    attention = attention.Transpose(1, 2).Reshape(new[] { 1, -1, heads * headDim }) * F.Sigmoid(gate);
+                    // The output is (1, tokens, heads * headDim), as after transpose(1, 2) and the reshape.
+                    var attention = Attention.ScaledDotProductAttention(q, keys, values, mask, 1f / MathF.Sqrt(headDim), mergeHeads: true)
+                        * F.Sigmoid(gate);
                     x = w.MatMul(attention, p + "attn_output.weight");
                 }
                 hiddenStates = residual + x;

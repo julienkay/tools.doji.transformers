@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Changed
 
-- GGUF models of the architectures `llama`, `qwen2`, `qwen3`, `phi3`, `qwen3vl` and `minicpm5_moe` apply the rotary embedding of each query and key in one layer (`Attention.ApplyRotaryPosEmb` of sentis-utils), not about ten. A decode step on the GPU schedules fewer layers on the CPU, so it is faster for small models.
+- GGUF models of the architectures `llama`, `qwen2`, `qwen3`, `phi3`, `qwen3vl` and `minicpm5_moe` apply the rotary embedding of each query and key in one layer (`Attention.ApplyRotaryPosEmb` of sentis-utils), not about ten. The value goes into the KV cache and the attention output goes to the output projection without transpose layers. A decode step on the GPU schedules fewer layers on the CPU, so it is faster for small models. Qwen3.5 GGUF models also skip these transposes in their full-attention layers.
 - The Text Generation sample declares its models when imported and loads a model after the user selects it.
 - The Text Generation Editor window uses a searchable model picker with publisher names and format labels. Choose a GGUF, ONNX, or Sentis model from AI Model Hub.
 - The Text Generation Editor picker hides the tiny-random checkpoints used by the package tests.
