@@ -35,6 +35,10 @@ Supported families include Llama (including SmolLM2), Phi-3, Qwen2 (including Qw
 
 Model files come in different sizes. **Quantization** stores the model's learned numbers at lower precision, which can reduce download size and GPU memory use. Try the file you plan to ship and check both its replies and its [performance](performance.md).
 
+## Do not save loaded models
+
+Do not save a model from `AutoModelForCausalLM.FromGguf` or `FromPretrained` with `ModelWriter.Save`. To run faster, these models use custom operators of tools.doji.sentis-utils (for example `Rotary`, `CacheUpdate`, `ScaledDotProductAttention`). The saved file is a valid `.sentis` file, but it loads only in projects that have tools.doji.sentis-utils installed, in the same version: the custom operators can change between versions. Keep the original Sentis, ONNX or GGUF file instead, and load it again.
+
 ## Use your own model in the sample
 
 Add a Hugging Face repository to AI Model Hub, then add its ID to the scene's **Models** list. For a hosted GGUF file, use `owner/repo/file.gguf`. For a local GGUF file, use an absolute path or a path relative to `StreamingAssets`.
