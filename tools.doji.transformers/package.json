@@ -24,6 +24,11 @@
       "displayName": "Text Generation Sample",
       "description": "Chat with SmolLM2, Phi-3, Qwen, Llama, or MiniCPM5. Choose a model in Play Mode to set it up and load it.",
       "path": "Samples~/01-TextGenerationSample"
+    },
+    {
+      "displayName": "Vision Language Sample",
+      "description": "Ask VisionPsy2-490M about a sample image or your own PNG or JPEG in Play Mode.",
+      "path": "Samples~/02-VisionLanguageSample"
     }
   ]
 }

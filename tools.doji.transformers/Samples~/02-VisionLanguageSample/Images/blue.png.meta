@@ -1,0 +1,12 @@
+fileFormatVersion: 2
+guid: 13601d8f22634f23b35e3ef8644ce4ae
+TextureImporter:
+  serializedVersion: 13
+  isReadable: 1
+  mipmaps:
+    enableMipMap: 0
+  platformSettings:
+  - serializedVersion: 4
+    buildTarget: DefaultTexturePlatform
+    textureCompression: 0
+  alphaIsTransparency: 1

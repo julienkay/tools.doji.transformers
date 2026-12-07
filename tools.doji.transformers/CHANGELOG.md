@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 - `GenerationConfig.PromptLookupNumTokens` turns on prompt lookup decoding for greedy generation, as transformers' `prompt_lookup_num_tokens`. The model guesses the next tokens from earlier text and checks them in one run. The reply does not change. This makes replies that repeat the prompt (code edits, quotes) faster, and other replies slower. It needs a GGUF model of the architecture `llama`, `qwen2`, `qwen3` or `phi3`. `MaxMatchingNgramSize` sets how many of the last tokens it looks up.
 - `Generate` and `GenerateAsync` take a `cache` argument. With the cache of the last turn, generation reuses the part of the new prompt that the cache already holds. A `StaticCache` also drops the tokens after the part that matches.
+- The Vision Language sample runs VisionPsy2-490M in Play Mode. Try a sample image, open a PNG or JPEG, or enter a text prompt.
 - `AutoModelForCausalLM.FromGguf` and `AutoTokenizer.FromGguf` load MiniCPM5 MoE GGUF files. Routed expert weights stay packed during inference.
 - The Text Generation sample shows a Thinking… status during reasoning and keeps the trace in a collapsed Reasoning foldout.
 - Open **Window > AI > Text Generation** to chat in the Editor with a model from AI Model Hub.
@@ -27,6 +28,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Fixed
 
+- `AutoModelForCausalLM.FromGguf` reads the explicit attention layout in Qwen3.5 GGUF files such as VisionPsy2-490M. The previous loader assumed regularly spaced full-attention layers.
 - The Editor composer switches from a send arrow to a stop square during generation. Canceling generation also stops between prompt chunks.
 - The Text Generation Editor window loads GGUF weights synchronously by default. Set `YieldDuringGgufLoad` to `true` to yield between weight uploads.
 - Closing the Text Generation Editor window cancels active work and releases the model, worker, and cache when that work finishes.

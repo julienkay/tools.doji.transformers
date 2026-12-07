@@ -35,7 +35,18 @@ namespace Doji.AI.Transformers {
         public static PretrainedConfig Config(GgufFile file) {
             int M(string key) => file.GetValue<int>($"{Architecture}.{key}");
             int layers = M("block_count") - file.GetValue($"{Architecture}.nextn_predict_layers", 0);
-            int interval = M("full_attention_interval");
+            string recurrentLayersKey = $"{Architecture}.attention.recurrent_layers";
+            bool[] recurrentLayers;
+            if (file.ContainsKey(recurrentLayersKey)) {
+                recurrentLayers = file.GetValue<bool[]>(recurrentLayersKey);
+                // The metadata can include the trailing prediction layers that the causal LM does not load.
+                if (recurrentLayers.Length < layers || recurrentLayers.Length > M("block_count")) {
+                    throw new FormatException($"{recurrentLayersKey} has {recurrentLayers.Length} entries for {layers} language model layers.");
+                }
+            } else {
+                int interval = M("full_attention_interval");
+                recurrentLayers = Enumerable.Range(0, layers).Select(i => (i + 1) % interval != 0).ToArray();
+            }
             int valueHeads = M("ssm.time_step_rank");
             return new PretrainedConfig {
                 Architectures = new List<string> { "Qwen3_5ForCausalLM" },
@@ -47,8 +58,7 @@ namespace Doji.AI.Transformers {
                 NumKeyValueHeads = M("attention.head_count_kv"),
                 HeadDim = M("attention.key_length"),
                 MaxPositionEmbeddings = M("context_length"),
-                // As transformers' Qwen3_5TextConfig: every full_attention_interval-th layer has full attention.
-                LayerTypes = Enumerable.Range(0, layers).Select(i => (i + 1) % interval == 0 ? "full_attention" : "linear_attention").ToList(),
+                LayerTypes = recurrentLayers.Take(layers).Select(recurrent => recurrent ? "linear_attention" : "full_attention").ToList(),
                 LinearConvKernelDim = M("ssm.conv_kernel"),
                 LinearKeyHeadDim = M("ssm.state_size"),
                 LinearValueHeadDim = M("ssm.inner_size") / valueHeads,
@@ -61,7 +71,7 @@ namespace Doji.AI.Transformers {
         /// Builds the graph, and returns a <see cref="ModelFile"/> that reads the weights from
         /// <paramref name="file"/> when it creates a worker.
         /// </summary>
-        public static ModelFile Build(GgufFile file, PretrainedConfig config) {
+        public static ModelFile Build(GgufFile file, PretrainedConfig config, bool useImageInputs = false) {
             int M(string key) => file.GetValue<int>($"{Architecture}.{key}");
             float eps = file.GetValue<float>($"{Architecture}.attention.layer_norm_rms_epsilon");
             float theta = file.GetValue<float>($"{Architecture}.rope.freq_base");
@@ -94,12 +104,21 @@ namespace Doji.AI.Transformers {
             // Before the weights: GgufWeights adds each weight as an input of the graph, after the inputs of the model.
             var cachePosition = graph.AddInput<int>(new DynamicTensorShape(-1), PreTrainedModel.CachePositionInput);
 
-            var hiddenStates = w.Embedding("token_embd.weight", inputIds.Reshape(new[] { -1 })).Reshape(new[] { 1, -1, hidden });
-
             // Rotary embedding of the first ropeDim values of each head, rotate_half style. Qwen3.5 uses interleaved
             // MRoPE, which for text (the same position in all three sections) is the plain rotary embedding.
+            var rotaryPositions = positionIds.Float().Unsqueeze(-1);
+            FunctionalTensor imageEmbeddings = null, tokenMask = null;
+            if (useImageInputs) {
+                rotaryPositions = graph.AddInput<float>(new DynamicTensorShape(1, -1, ropeDim / 2), "rotary_positions");
+                imageEmbeddings = graph.AddInput<float>(new DynamicTensorShape(1, -1, hidden), "image_embeddings");
+                tokenMask = graph.AddInput<float>(new DynamicTensorShape(1, -1, 1), "token_mask");
+            }
+            var hiddenStates = w.Embedding("token_embd.weight", inputIds.Reshape(new[] { -1 })).Reshape(new[] { 1, -1, hidden });
+            if (useImageInputs) {
+                hiddenStates = hiddenStates * tokenMask + imageEmbeddings;
+            }
             var invFreq = Enumerable.Range(0, ropeDim / 2).Select(i => 1f / MathF.Pow(theta, 2f * i / ropeDim)).ToArray();
-            var freqs = positionIds.Float().Unsqueeze(-1) * F.Constant(new Tensor<float>(new TensorShape(ropeDim / 2), invFreq));
+            var freqs = rotaryPositions * F.Constant(invFreq);
             var emb = F.Concat(new[] { freqs, freqs }, -1).Unsqueeze(1);
             FunctionalTensor cos = F.Cos(emb), sin = F.Sin(emb);
             FunctionalTensor Rope(FunctionalTensor x) {

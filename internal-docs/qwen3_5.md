@@ -1,6 +1,6 @@
 # Qwen3.5
 
-Qwen3.5 mixes two kinds of layers. Each fourth layer is full attention, with a KV cache like the other models. The other layers are the linear attention of Gated DeltaNet, whose cache is two fixed-size states instead of the keys and values of all tokens.
+Qwen3.5 mixes two kinds of layers. The standard layout uses full attention every fourth layer, with a KV cache like the other models. The other layers use Gated DeltaNet linear attention. Their cache holds two fixed-size states.
 
 ## The linear attention layers
 
@@ -36,6 +36,8 @@ onnxruntime cannot run the node. `make_models.py` checks the export module in to
 
 ## Config
 
+The GGUF loader reads `qwen35.attention.recurrent_layers` when the file has this field. VisionPsy2-490M prunes layers from Qwen3.5, so its full-attention layers no longer follow `qwen35.full_attention_interval`. Older files use the interval.
+
 The checkpoint of Qwen3.5 is `Qwen3_5ForConditionalGeneration`, whose `config.json` has the language model in `text_config`. `PretrainedConfig.GetTextConfig` returns it, as transformers' `get_text_config`. `AutoModelForCausalLM` loads both `Qwen3_5ForConditionalGeneration` and `Qwen3_5ForCausalLM` with `Qwen3_5ForCausalLM`, as transformers does. The checkpoint has no `generation_config.json`. `GenerationConfig.FromModelConfig` then takes the end-of-sequence token from `text_config`, as transformers' `GenerationConfig.from_model_config` does.
 
 ## Chat template
@@ -45,3 +47,7 @@ The checkpoint of Qwen3.5 is `Qwen3_5ForConditionalGeneration`, whose `config.js
 ## Tokenizer
 
 transformers v5 loads the `tokenizer.json` of the model type `qwen3_5` as it is (`Qwen3_5Tokenizer`), and `AutoTokenizer` does the same with `TokenizersBackend`. For the model type `qwen3_5_text` of the tiny test model, both load the hub class `Qwen2Tokenizer`. The two give the same ids.
+
+## Vision Language sample
+
+The sample loads the VisionPsy2-490M decoder GGUF and its separate Q8_0 projector. It fits one still image into a 256 × 256 square. The projector produces 64 image embeddings. The decoder graph accepts these in place of the image placeholder embeddings and uses interleaved MRoPE for their spatial positions. The causal mask and cache still use token indexes. The sample starts a new cache for each prompt and reuses it during decode.

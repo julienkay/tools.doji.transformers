@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 89bdbb44bb374b91b4d945bb0f26d149, type: 3}
+  m_Name: VisionLanguageModels
+  m_EditorClassIdentifier: 
+  <Version>k__BackingField: 1
+  <Models>k__BackingField:
+  - <Id>k__BackingField: qvac/VisionPsy2-490M-GGUF
+    <Revision>k__BackingField: d0297c2326354ebd044c1c6e0339bd5efedd7f56
+    <Optional>k__BackingField: 0
+    <Files>k__BackingField:
+    - <Path>k__BackingField: VisionPsy2-490M-q4_k_m-imat.gguf
+      <Optional>k__BackingField: 0
+      <Label>k__BackingField:
+      <Quantization>k__BackingField:
+      <InputShapes>k__BackingField: []
+    - <Path>k__BackingField: mmproj-VisionPsy2-490M-q8.gguf
+      <Optional>k__BackingField: 0
+      <Label>k__BackingField:
+      <Quantization>k__BackingField:
+      <InputShapes>k__BackingField: []

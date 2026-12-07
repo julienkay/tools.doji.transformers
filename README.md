@@ -21,6 +21,8 @@ Requires **Unity 6.3 (6000.3) or newer**. The package uses Unity Inference Engin
 
 [AI Model Hub](https://docs.doji-tech.com/tools.doji.model-hub/) downloads the model files from Hugging Face on first use in the Editor. See [how models are included in player builds](docs/manual/loading-models.md#include-a-model-in-a-build).
 
+To try image prompts, import **Vision Language Sample** from the same **Samples** tab. Open `VisionLanguageSample`, enter Play Mode, and select **Load VisionPsy2-490M**. Approve the AI Model Hub download if prompted. Try an example or attach a PNG or JPEG, then send a prompt with the arrow button. Each message can carry one image, which the sample fits into a 256 × 256 input without cropping. The chat displays previous exchanges, and each prompt runs independently.
+
 ## Generate text from C#
 
 Save this as `GenerateReply.cs`, attach it to a GameObject, and enter Play Mode. The reply streams into the Unity Console.

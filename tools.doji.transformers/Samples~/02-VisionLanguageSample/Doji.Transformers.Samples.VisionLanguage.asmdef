@@ -1,0 +1,11 @@
+{
+    "name": "Doji.Transformers.Samples.VisionLanguage",
+    "rootNamespace": "Doji.AI.Transformers.Samples.VisionLanguage",
+    "references": [
+        "Doji.Transformers",
+        "Doji.Gguf",
+        "Doji.SentisUtils",
+        "Unity.InferenceEngine",
+        "Doji.Downloads"
+    ]
+}

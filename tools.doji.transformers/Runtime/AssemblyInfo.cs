@@ -13,3 +13,4 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Doji.Transformers.Editor.Tests")]
 [assembly: InternalsVisibleTo("Doji.Transformers.Editor")]
 [assembly: InternalsVisibleTo("Doji.Transformers.Samples.TextGeneration")]
+[assembly: InternalsVisibleTo("Doji.Transformers.Samples.VisionLanguage")]

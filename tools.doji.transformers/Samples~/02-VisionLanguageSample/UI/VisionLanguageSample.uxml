@@ -1,0 +1,84 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:chat="Doji.AI.Transformers.Samples.VisionLanguage" editor-extension-mode="False">
+    <Style src="VisionLanguageSample.uss" />
+    <ui:VisualElement name="root" class="app">
+        <ui:VisualElement class="header">
+            <ui:VisualElement class="brand">
+                <ui:VisualElement class="logo">
+                    <chat:VisionChatIcon icon-shape="Sparkle" class="logo__icon" />
+                </ui:VisualElement>
+                <ui:VisualElement>
+                    <ui:Label text="Vision Language" class="brand__title" />
+                    <ui:Label text="On-device image understanding" class="brand__subtitle" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement class="header__actions">
+                <ui:Button name="load" class="model-picker" tooltip="Load VisionPsy2-490M">
+                    <ui:VisualElement name="model-dot" class="model-dot" />
+                    <ui:Label name="model-name" text="Load VisionPsy2-490M" class="model-picker__name" />
+                    <ui:Label text="GGUF" class="format-chip format-chip--gguf" />
+                </ui:Button>
+                <ui:Button name="new-chat" class="ghost-button" tooltip="New chat">
+                    <chat:VisionChatIcon icon-shape="NewChat" class="ghost-button__icon" />
+                    <ui:Label text="New chat" class="ghost-button__label" />
+                </ui:Button>
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <ui:VisualElement class="body">
+            <ui:ScrollView name="results" class="messages" mode="Vertical" horizontal-scroller-visibility="Hidden" />
+            <ui:VisualElement name="empty" class="empty" picking-mode="Ignore">
+                <ui:VisualElement class="empty__logo" picking-mode="Ignore">
+                    <chat:VisionChatIcon icon-shape="Sparkle" class="empty__logo-icon" />
+                </ui:VisualElement>
+                <ui:Label text="What’s in your image?" class="empty__title" picking-mode="Ignore" />
+                <ui:Label text="Attach a photo or try an example, then ask a question." class="empty__hint" picking-mode="Ignore" />
+                <ui:VisualElement class="suggestions" picking-mode="Ignore">
+                    <ui:Button name="red" class="suggestion example">
+                        <ui:Image name="red-preview" scale-mode="ScaleToFit" class="example__preview" />
+                        <ui:Label text="Red circle" class="example__label" />
+                    </ui:Button>
+                    <ui:Button name="blue" class="suggestion example">
+                        <ui:Image name="blue-preview" scale-mode="ScaleToFit" class="example__preview" />
+                        <ui:Label text="Blue circle" class="example__label" />
+                    </ui:Button>
+                </ui:VisualElement>
+                <ui:Button name="choose-image" text="Choose an image" class="empty-attach" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <ui:VisualElement class="composer-area">
+            <ui:VisualElement name="composer" class="composer vision-composer">
+                <ui:VisualElement name="attachment" class="attachment hidden">
+                    <ui:Image name="preview" scale-mode="ScaleToFit" class="attachment__image" />
+                    <ui:Label name="image-name" class="attachment__name" />
+                    <ui:Button name="clear" class="icon-button attachment__remove" tooltip="Remove image">
+                        <chat:VisionChatIcon icon-shape="Close" class="icon-button__icon" />
+                    </ui:Button>
+                </ui:VisualElement>
+                <ui:VisualElement name="file-panel" class="file-panel hidden">
+                    <ui:VisualElement class="file-row">
+                        <ui:TextField name="path" class="file-row__path" />
+                        <ui:Button name="open" text="Open" class="ghost-button" />
+                        <ui:Button name="browse" text="Browse…" class="ghost-button" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="file-examples">
+                        <ui:Label text="Examples" class="file-examples__label" />
+                        <ui:Button name="attach-red" text="Red circle" class="suggestion" />
+                        <ui:Button name="attach-blue" text="Blue circle" class="suggestion" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+                <ui:VisualElement class="composer-line">
+                    <ui:Button name="attach" class="icon-button composer-attach" tooltip="Attach an image">
+                        <chat:VisionChatIcon icon-shape="Attach" class="icon-button__icon" />
+                    </ui:Button>
+                    <ui:TextField name="prompt" multiline="true" class="composer__input" />
+                    <ui:Button name="ask" class="send-button" tooltip="Send">
+                        <chat:VisionChatIcon name="send-icon" icon-shape="Send" class="send-button__icon" />
+                    </ui:Button>
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:Label name="status" class="status hidden" />
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>
+
