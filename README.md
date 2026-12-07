@@ -57,12 +57,12 @@ Generation uses GPU compute by default. These measurements show greedy decoding 
 
 | Model | Tokens/s | GPU memory |
 |---|--:|--:|
-| Llama 3.2 1B Q8_0 | 125 | 1.2 GB |
-| Qwen3 8B Q8_0 | 27.0 | 8.8 GB |
-| Qwen3 14B IQ4_XS | 13.9 | 8.1 GB |
-| Qwen3 32B IQ2_XXS | 6.4 | 9.3 GB |
+| Llama 3.2 1B Q8_0 | 149 | 1.2 GB |
+| Qwen3 8B Q8_0 | 35.8 | 8.8 GB |
+| Qwen3 14B IQ4_XS | 23.0 | 8.1 GB |
+| Qwen3 32B IQ2_XXS | 7.8 | 9.3 GB |
 
-<sub>Unity 6000.6.4f1, Direct3D 12, `BackendType.GPUCompute`, November 2026 (Llama: December 2026, `GenerateAsync`, 112–137 tokens/s over four runs). GPU memory is the peak above idle. See the [performance guide](docs/manual/performance.md) for loading, prompt processing, and GPU memory.</sub>
+<sub>Unity 6000.6.4f1, Direct3D 12, `BackendType.GPUCompute`. Tokens/s: December 7, 2026, `GenerateAsync`, 64 tokens after the first, the middle of four runs (Llama: 143–155 tokens/s, the others within 2 %). GPU memory: November 2026 (Llama: December 2026), the peak above idle. See the [performance guide](docs/manual/performance.md) for loading, prompt processing, and GPU memory.</sub>
 
 ## Development
 
