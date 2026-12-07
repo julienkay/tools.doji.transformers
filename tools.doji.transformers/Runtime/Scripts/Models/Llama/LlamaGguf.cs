@@ -107,8 +107,7 @@ namespace Doji.AI.Transformers {
             var logitsIndices = graph.AddInput<int>(new DynamicTensorShape(-1), PreTrainedModel.LogitsIndicesInput);
 
             var outputs = new List<(FunctionalTensor, string)>();
-            var hiddenStates = Decoder(w, config, inputIds, attentionMask, positionIds, layers, past, cachePosition, sequenceLength, outputs, null);
-            hiddenStates = F.RMSNorm(hiddenStates, w.Weight("output_norm.weight"), Epsilon(file));
+            var hiddenStates = Decoder(w, config, inputIds, attentionMask, positionIds, layers, true, past, cachePosition, sequenceLength, outputs, null);
             // Only the positions of logits_indices: the last one, as transformers' generate asks for it
             // (logits_to_keep=1), or all of a run that verifies draft tokens. The head of a large vocabulary is most of
             // the work of a prompt otherwise. Tied embeddings: a file without output.weight uses the embedding table
@@ -145,21 +144,22 @@ namespace Doji.AI.Transformers {
             }
             var index = F.CumSum(F.OnesLike(inputIds), 1) - 1;
             var hiddenStates = new List<FunctionalTensor>();
-            var last = Decoder(weights, config, inputIds, attentionMask, positionIds ?? index, layers, null, null, null, null, hiddenStates, index);
-            hiddenStates.Add(layers == config.NumHiddenLayers ? F.RMSNorm(last, weights.Weight("output_norm.weight"), Epsilon(weights.File)) : last);
+            hiddenStates.Add(Decoder(weights, config, inputIds, attentionMask, positionIds ?? index, layers, layers == config.NumHiddenLayers,
+                null, null, null, null, hiddenStates, index));
             return hiddenStates.ToArray();
         }
 
         private static float Epsilon(GgufFile file) => file.GetValue<float>($"{file.Architecture}.attention.layer_norm_rms_epsilon");
 
         /// <summary>
-        /// The first <paramref name="layers"/> layers. With <paramref name="past"/>, each layer reads and writes its
+        /// The first <paramref name="layers"/> layers, and the final norm of the model with <paramref name="finalNorm"/>.
+        /// With <paramref name="past"/>, each layer reads and writes its
         /// KV cache at <paramref name="cachePosition"/> and adds the new cache to <paramref name="presents"/>.
         /// <paramref name="inputs"/>, when set, gets the input of each layer. <paramref name="queryIndex"/> is the
         /// place of each query for the attention mask, <paramref name="positionIds"/> when it is null.
         /// </summary>
         private static FunctionalTensor Decoder(GgufWeights w, PretrainedConfig config, FunctionalTensor inputIds,
-            FunctionalTensor attentionMask, FunctionalTensor positionIds, int layers, List<FunctionalTensor> past,
+            FunctionalTensor attentionMask, FunctionalTensor positionIds, int layers, bool finalNorm, List<FunctionalTensor> past,
             FunctionalTensor cachePosition, FunctionalTensor sequenceLength, List<(FunctionalTensor, string)> presents,
             List<FunctionalTensor> inputs, FunctionalTensor queryIndex = null) {
             var file = w.File;
@@ -241,12 +241,24 @@ namespace Doji.AI.Transformers {
                 return w.Has(name + ".bias") ? y + w.Weight(name + ".bias") : y;
             }
 
+            // The residual stream is hiddenStates + pending. The output of a sublayer waits in pending, and the RMSNorm
+            // after it adds it in the same layer, as fused_add_rms_norm of vLLM.
+            FunctionalTensor pending = null;
+            FunctionalTensor Norm(string name) {
+                var weight = w.Weight(name);
+                if (pending == null) {
+                    return F.RMSNorm(hiddenStates, weight, eps);
+                }
+                var (sum, normed) = Fused.AddRMSNorm(pending, hiddenStates, weight, eps);
+                (hiddenStates, pending) = (sum, null);
+                return normed;
+            }
+
             int qSize = heads * headDim, kvSize = kvHeads * headDim;
             for (int i = 0; i < layers; i++) {
                 string p = $"blk.{i}.";
+                var x = Norm(p + "attn_norm.weight");
                 inputs?.Add(hiddenStates);
-                var residual = hiddenStates;
-                var x = F.RMSNorm(hiddenStates, w.Weight(p + "attn_norm.weight"), eps);
                 FunctionalTensor q, k, v;
                 if (w.Has(p + "attn_qkv.weight")) {
                     var qkv = Linear(x, p + "attn_qkv");
@@ -281,13 +293,11 @@ namespace Doji.AI.Transformers {
                 if (miniCPM != null) {
                     attention *= F.Sigmoid(Linear(x, p + "attn_gate"));
                 }
-                x = Linear(attention, p + "attn_output");
-                hiddenStates = residual + x;
+                pending = Linear(attention, p + "attn_output");
 
-                residual = hiddenStates;
-                x = F.RMSNorm(hiddenStates, w.Weight(p + "ffn_norm.weight"), eps);
+                x = Norm(p + "ffn_norm.weight");
                 if (miniCPM != null && miniCPM.HasRoutedExperts(i)) {
-                    hiddenStates = residual + miniCPM.FeedForward(w, x, p, hidden);
+                    pending = miniCPM.FeedForward(w, x, p, hidden);
                     continue;
                 }
                 FunctionalTensor gate, up;
@@ -299,9 +309,12 @@ namespace Doji.AI.Transformers {
                     int ff = file.GetValue<int>($"{arch}.feed_forward_length");
                     (gate, up) = (gateUp[.., .., ..ff], gateUp[.., .., ff..]);
                 }
-                hiddenStates = residual + w.MatMul(Silu(gate) * up, p + "ffn_down.weight");
+                pending = w.MatMul(Fused.SiluAndMul(gate, up), p + "ffn_down.weight");
             }
-            return hiddenStates;
+            if (finalNorm) {
+                return Norm("output_norm.weight");
+            }
+            return pending == null ? hiddenStates : hiddenStates + pending;
         }
 
         /// <summary>
@@ -355,7 +368,5 @@ namespace Doji.AI.Transformers {
             }
             return (frequencies, attentionFactor);
         }
-
-        private static FunctionalTensor Silu(FunctionalTensor x) => x * F.Sigmoid(x);
     }
 }

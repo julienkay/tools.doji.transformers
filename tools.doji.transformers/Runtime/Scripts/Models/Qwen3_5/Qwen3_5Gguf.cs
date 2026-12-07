@@ -135,11 +135,23 @@ namespace Doji.AI.Transformers {
                 F.Greater(attentionMask, F.Constant(0)).Unsqueeze(1).Unsqueeze(1));
             var mask = F.Where(visible, F.Constant(0f), F.Constant(-1e9f));
 
+            // The residual stream is hiddenStates + pending. The output of a sublayer waits in pending, and the RMSNorm
+            // after it adds it in the same layer, as fused_add_rms_norm of vLLM.
+            FunctionalTensor pending = null;
+            FunctionalTensor Norm(string name) {
+                var weight = w.Weight(name);
+                if (pending == null) {
+                    return F.RMSNorm(hiddenStates, weight, eps);
+                }
+                var (sum, normed) = Fused.AddRMSNorm(pending, hiddenStates, weight, eps);
+                (hiddenStates, pending) = (sum, null);
+                return normed;
+            }
+
             var outputs = new List<(FunctionalTensor, string)>();
             for (int i = 0; i < layers; i++) {
                 string p = $"blk.{i}.";
-                var residual = hiddenStates;
-                var x = F.RMSNorm(hiddenStates, w.Weight(p + "attn_norm.weight"), eps);
+                var x = Norm(p + "attn_norm.weight");
                 if (config.IsLinearAttention(i)) {
                     FunctionalTensor mixed, z;
                     if (w.Has(p + "attn_qkv_gate.weight")) {
@@ -175,7 +187,7 @@ namespace Doji.AI.Transformers {
                     var g = w.Weight(p + "ssm_a") * F.Softplus(a + w.Weight(p + "ssm_dt.bias"));
                     var (o, state) = LinearAttention.GatedDeltaRule(q, k, v, g, beta, past[2 * i + 1], 1f / MathF.Sqrt(kDim));
                     outputs.Add((state, $"present_recurrent.{i}"));
-                    var gated = F.RMSNorm(o, w.Weight(p + "ssm_norm.weight"), eps) * Silu(z.Reshape(new[] { 1, -1, vHeads, vDim }));
+                    var gated = Fused.SiluAndMul(z.Reshape(new[] { 1, -1, vHeads, vDim }), F.RMSNorm(o, w.Weight(p + "ssm_norm.weight"), eps));
                     x = w.MatMul(gated.Reshape(new[] { 1, -1, valueDim }), p + "ssm_out.weight");
                 } else {
                     // The query projection gives the query and an output gate for each head.
@@ -197,13 +209,11 @@ namespace Doji.AI.Transformers {
                         * F.Sigmoid(gate);
                     x = w.MatMul(attention, p + "attn_output.weight");
                 }
-                hiddenStates = residual + x;
-                residual = hiddenStates;
-                x = F.RMSNorm(hiddenStates, w.Weight(p + "post_attention_norm.weight"), eps);
-                x = w.MatMul(Silu(w.MatMul(x, p + "ffn_gate.weight")) * w.MatMul(x, p + "ffn_up.weight"), p + "ffn_down.weight");
-                hiddenStates = residual + x;
+                pending = x;
+                x = Norm(p + "post_attention_norm.weight");
+                pending = w.MatMul(Fused.SiluAndMul(w.MatMul(x, p + "ffn_gate.weight"), w.MatMul(x, p + "ffn_up.weight")), p + "ffn_down.weight");
             }
-            hiddenStates = F.RMSNorm(hiddenStates, w.Weight("output_norm.weight"), eps);
+            hiddenStates = Norm("output_norm.weight");
             // Only the last position, as transformers' generate asks for it (logits_to_keep=1): the head of a large
             // vocabulary is most of the work of a prompt otherwise. Tied embeddings: a file without output.weight uses
             // the embedding table as the head.

@@ -43,13 +43,13 @@ namespace Doji.AI.Transformers {
             var tokens = x.Unsqueeze(1);
             var gate = w.ExpertMatMul(tokens, indices, prefix + "ffn_gate_exps.weight", _experts, _routes);
             var up = w.ExpertMatMul(tokens, indices, prefix + "ffn_up_exps.weight", _experts, _routes);
-            var down = w.ExpertMatMul(gate * F.Sigmoid(gate) * up, indices, prefix + "ffn_down_exps.weight", _experts, _routes);
+            var down = w.ExpertMatMul(Fused.SiluAndMul(gate, up), indices, prefix + "ffn_down_exps.weight", _experts, _routes);
             var result = F.ReduceSum(down * mixture.Unsqueeze(-1), 1).Reshape(new[] { 1, -1, hidden });
 
             if (_sharedExperts > 0) {
                 var sharedGate = w.MatMul(input, prefix + "ffn_gate_shexp.weight");
                 var sharedUp = w.MatMul(input, prefix + "ffn_up_shexp.weight");
-                result += w.MatMul(sharedGate * F.Sigmoid(sharedGate) * sharedUp, prefix + "ffn_down_shexp.weight");
+                result += w.MatMul(Fused.SiluAndMul(sharedGate, sharedUp), prefix + "ffn_down_shexp.weight");
             }
             return result;
         }

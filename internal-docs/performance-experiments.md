@@ -115,22 +115,34 @@ SmolLM2-1.7B-Instruct-sentis-float16 with a prompt of 4200 tokens (same setup, D
 
 ## Where a decode step spends its time
 
-Llama-3.2-1B-Instruct Q8_0 (`FromGguf`, `BackendType.GPUCompute`, D3D12, headless Editor, PlayMode test, static cache of 512, one token after 200), 2026-12-07. The graph has 350 layers after the fused rotary and the merged attention heads of sentis-utils (702 before them). Probe: `Assets/SampleCheck/ReplayCheck.cs` (git-ignored), with `DispatchProfileCheck.cs` for the per-layer numbers.
+Llama-3.2-1B-Instruct Q8_0 (`FromGguf`, `BackendType.GPUCompute`, D3D12, headless Editor, PlayMode test, static cache of 512, one token after 200), 2026-12-07. Probes: `Assets/SampleCheck/ReplayCheck.cs` and `DispatchProfileCheck.cs` (git-ignored).
+
+| Graph | Layers | Steady step, 50 steps back to back |
+|---|--:|--:|
+| Before the fused layers of sentis-utils | 702 | 8.8–10.1 ms |
+| Fused rotary (`Attention.ApplyRotaryPosEmb`) | 414 | 6.6–7.0 ms |
+| And no head transposes around the cache and the attention (`mergeHeads`) | 350 | 6.4–6.8 ms |
+| And `Fused.AddRMSNorm`, `Fused.SiluAndMul` | 302 | 6.1–6.8 ms, the same as 350 layers in alternating runs |
 
 | Part of a step | Time |
 |---|--:|
-| Normal step, back to back (`Run`, submit every 64 layers) | 6.5–6.8 ms |
-| Inference Engine scheduling of the 350 layers into a command buffer, without submitting it | 1.6–2.1 ms CPU |
-| The 113 matmuls alone (same shapes, random weights) | about 5.1 ms GPU |
+| Inference Engine scheduling of the whole step into a command buffer, without submitting it | 1.5–2.1 ms CPU |
+| The 113 matmuls alone (same shapes, random weights), back to back | 5.1 ms, 255 GB/s of weights |
 
-Most of the step that is not matmul is Unity's work to submit the command buffer: `Graphics.ExecuteCommandBuffer` plus `GL.Flush` blocks the main thread for about 5.5 ms per step, and the render thread translates each command of the buffer for the graphics device. The time per layer is in the number of commands, not in the C# code of the layers.
+The step is GPU-bound now. During 800 steps back to back, `nvidia-smi` shows 90–100 % GPU utilization at about 165 W (the board limit of the RTX 3060 is 170 W). The main thread spends most of the step in `GL.Flush`, which waits for the GPU. The matmuls are about 80 % of the GPU time, and they read the weights at about 70 % of the memory bandwidth of the GPU (360 GB/s). The rest is attention, rotary, cache writes, norms and the head.
+
+What follows from this:
+
+- Removing small layers no longer changes the speed of a step on this GPU. The fused add + RMSNorm and SiLU-and-mul removed 48 layers (about 110 dispatches) without a measurable change. They still lower the CPU time to schedule a step, which counts on a GPU that is faster than its CPU and in the frame budget of `GenerateAsync`.
+- The next gain is in the kernels: the Q8_0 matmul of one row (bandwidth), then attention.
+- The 702 → 350 steps were faster, probably because the transposes and copies around the cache were GPU work too, not only layers.
 
 ### Replay of a recorded step
 
-CUDA graphs and `torch.compile(mode="reduce-overhead")` record the kernels of one step once and replay them. The test: record one step into a `CommandBuffer` with `ScheduleWorkerIterable`, without running it, then run the same buffer again with `Graphics.ExecuteCommandBuffer`.
+CUDA graphs and `torch.compile(mode="reduce-overhead")` record the kernels of one step once and replay them, which removes the CPU cost of launching them. The test: record one step into a `CommandBuffer` with `ScheduleWorkerIterable`, without running it, then run the same buffer again with `Graphics.ExecuteCommandBuffer` (350-layer graph).
 
 - The replay is correct. Its logits are bit-identical to a normal step, also after several replays, and with another token written in place into the GPU buffer of `input_ids`. The pooled intermediate buffers keep their identity across replays, because no other work allocates between them.
-- The replay is not faster. Unity translates the buffer again on each `ExecuteCommandBuffer`: there is no pre-built command list to reuse.
+- The replay is not faster: the step is GPU-bound, and the replay saves only the Inference Engine scheduling.
 
 | Variant, 50 steps back to back | ms/step | Main thread per step |
 |---|--:|--:|
@@ -140,8 +152,7 @@ CUDA graphs and `torch.compile(mode="reduce-overhead")` record the kernels of on
 | Replay of 6 buffers of 64 layers, flush after each | 6.5–6.8 | 6.3–6.6 ms |
 | Replay of 6 buffers, no flush | 8.3–9.6 | 1.7–2.7 ms |
 
-- Without `GL.Flush`, the main thread is free, but the step is slower: the render thread translates the whole step before the GPU starts it.
-- The replay saves only the Inference Engine scheduling, at most about 0.3 ms of a 6.5 ms step here.
+Without `GL.Flush`, the main thread is free, but the steps are slower. The cause was not investigated.
 
 To replay across positions, a step must also change no value that a layer reads on the CPU at schedule time. Today these are baked into the recording:
 
@@ -149,4 +160,4 @@ To replay across positions, a step must also change no value that a layer reads 
 - The shapes of `Reshape` (35) and `Unsqueeze` (9) layers, and `CumSum` (1): constant in a static-cache decode step.
 - `SetInputs` makes new input tensors in each step. A replay needs the same GPU buffers, written in place.
 
-Decision: no replay. It would need a GPU-read cache position in `CacheUpdate` and persistent input buffers for about 5 % of the step. Fewer layers (fusions) and fewer commands per layer lower the submit time directly.
+Decision: no replay. It would need a GPU-read cache position in `CacheUpdate` and persistent input buffers, and it does not make a GPU-bound step faster.
