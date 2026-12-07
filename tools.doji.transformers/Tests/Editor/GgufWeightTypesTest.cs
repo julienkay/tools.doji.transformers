@@ -46,8 +46,14 @@ namespace Doji.AI.Transformers.Editor.Tests {
             _backend = backend;
         }
 
+        private bool _integerDotProducts;
+
+        // transformers computes with the dequantized weights in float. The integer kernels of sentis-utils quantize the
+        // input to int8, as llama.cpp does, and their logits differ by more than the tolerance.
         [OneTimeSetUp]
         public void Load() {
+            _integerDotProducts = BlockQuant.IntegerDotProducts;
+            BlockQuant.IntegerDotProducts = false;
             _model = AutoModelForCausalLM.FromPretrained(TinyModels.LlamaWideGguf, _backend, ggufFile: $"model-{_type}.gguf");
             _prompt = TestUtils.LoadInts(Prefix + "_prompt_ids");
             _greedy = TestUtils.LoadInts($"{Prefix}_gguf_{_type}_greedy");
@@ -56,6 +62,7 @@ namespace Doji.AI.Transformers.Editor.Tests {
         [OneTimeTearDown]
         public void TearDown() {
             _model?.Dispose();
+            BlockQuant.IntegerDotProducts = _integerDotProducts;
         }
 
         [Test]
