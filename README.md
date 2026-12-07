@@ -57,6 +57,7 @@ Generation uses GPU compute by default. These measurements show greedy decoding 
 
 | Model | Tokens/s | GPU memory |
 |---|--:|--:|
+| Llama 3.2 1B Q8_0 | 125 | 1.2 GB |
 | Qwen3 8B Q8_0 | 27.0 | 8.8 GB |
 | Qwen3 14B IQ4_XS | 13.9 | 8.1 GB |
 | Qwen3 32B IQ2_XXS | 6.4 | 9.3 GB |
