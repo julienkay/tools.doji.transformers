@@ -112,3 +112,41 @@ SmolLM2-1.7B-Instruct-sentis-float16 with a prompt of 4200 tokens (same setup, D
 - Peak RAM is the resident memory (working set) that the Editor process adds while it loads and runs the model.
 - D3D12 is the default graphics API of Unity 6 on Windows. On D3D12, GPU memory that a model frees during a long prompt can't be reused in the same frame, so long prompts need more VRAM. To use D3D11, turn off *Auto Graphics API for Windows* in the Player settings and put Direct3D11 first, or start the Editor with `-force-d3d11`.
 - Measured on 2026-11-24 (the release Player tables of SmolLM2 and the Qwen3.5 load table on 2026-11-25, its BF16 rows, the tables of other GGUF files and the long-prompt table of SmolLM2-1.7B on 2026-11-26, the tables of larger GGUF files on 2026-11-27) with `BackendType.GPUCompute`, Unity 6000.6.4f1, an NVIDIA GeForce RTX 3060 (12 GB) and an Intel Core i7-4790K. The D3D11 numbers come from one run per model.
+
+## Where a decode step spends its time
+
+Llama-3.2-1B-Instruct Q8_0 (`FromGguf`, `BackendType.GPUCompute`, D3D12, headless Editor, PlayMode test, static cache of 512, one token after 200), 2026-12-07. The graph has 350 layers after the fused rotary and the merged attention heads of sentis-utils (702 before them). Probe: `Assets/SampleCheck/ReplayCheck.cs` (git-ignored), with `DispatchProfileCheck.cs` for the per-layer numbers.
+
+| Part of a step | Time |
+|---|--:|
+| Normal step, back to back (`Run`, submit every 64 layers) | 6.5–6.8 ms |
+| Inference Engine scheduling of the 350 layers into a command buffer, without submitting it | 1.6–2.1 ms CPU |
+| The 113 matmuls alone (same shapes, random weights) | about 5.1 ms GPU |
+
+Most of the step that is not matmul is Unity's work to submit the command buffer: `Graphics.ExecuteCommandBuffer` plus `GL.Flush` blocks the main thread for about 5.5 ms per step, and the render thread translates each command of the buffer for the graphics device. The time per layer is in the number of commands, not in the C# code of the layers.
+
+### Replay of a recorded step
+
+CUDA graphs and `torch.compile(mode="reduce-overhead")` record the kernels of one step once and replay them. The test: record one step into a `CommandBuffer` with `ScheduleWorkerIterable`, without running it, then run the same buffer again with `Graphics.ExecuteCommandBuffer`.
+
+- The replay is correct. Its logits are bit-identical to a normal step, also after several replays, and with another token written in place into the GPU buffer of `input_ids`. The pooled intermediate buffers keep their identity across replays, because no other work allocates between them.
+- The replay is not faster. Unity translates the buffer again on each `ExecuteCommandBuffer`: there is no pre-built command list to reuse.
+
+| Variant, 50 steps back to back | ms/step | Main thread per step |
+|---|--:|--:|
+| Normal step | 6.5–6.8 | 6.5–6.9 ms |
+| Replay of one buffer, `GL.Flush` after it | 6.4–6.5 | 5.5 ms |
+| Replay of one buffer, no flush | 8.1–8.8 | 1.7–2.4 ms |
+| Replay of 6 buffers of 64 layers, flush after each | 6.5–6.8 | 6.3–6.6 ms |
+| Replay of 6 buffers, no flush | 8.3–9.6 | 1.7–2.7 ms |
+
+- Without `GL.Flush`, the main thread is free, but the step is slower: the render thread translates the whole step before the GPU starts it.
+- The replay saves only the Inference Engine scheduling, at most about 0.3 ms of a 6.5 ms step here.
+
+To replay across positions, a step must also change no value that a layer reads on the CPU at schedule time. Today these are baked into the recording:
+
+- `cache_position`: `CacheUpdate` reads it on the CPU to compute its write offset, and `SetInputs` keeps it on the CPU. A replay at the next position writes the new key and value at the old position (logits off by up to 1.0).
+- The shapes of `Reshape` (35) and `Unsqueeze` (9) layers, and `CumSum` (1): constant in a static-cache decode step.
+- `SetInputs` makes new input tensors in each step. A replay needs the same GPU buffers, written in place.
+
+Decision: no replay. It would need a GPU-read cache position in `CacheUpdate` and persistent input buffers for about 5 % of the step. Fewer layers (fusions) and fewer commands per layer lower the submit time directly.
