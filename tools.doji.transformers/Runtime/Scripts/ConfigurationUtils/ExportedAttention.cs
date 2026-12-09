@@ -23,28 +23,54 @@ namespace Doji.AI.Transformers {
         /// tokens in it.</item>
         /// </list>
         /// With both, the model supports a <see cref="StaticCache"/>. A graph without that mask keeps its Concats.
+        /// On <see cref="BackendType.GPUCompute"/>, a model with float16 weights also gets a float16 KV cache
+        /// (<see cref="ModelFile.UseHalfPrecision"/>). All edits go through <see cref="ModelFile.Optimize"/>, which
+        /// applies them in the order that lets each one find its pattern.
         /// </summary>
+        /// <param name="halfCache">Whether the KV cache inputs and outputs are float16.</param>
         /// <returns><paramref name="file"/>.</returns>
-        public static ModelFile Use(ModelFile file, PretrainedConfig config) {
-            if (file == null || config == null || file.Inputs.Any(i => i.name == PreTrainedModel.CachePositionInput)) {
+        public static ModelFile Use(ModelFile file, PretrainedConfig config, BackendType backend, out bool halfCache) {
+            halfCache = false;
+            if (file == null || config == null) {
                 return file;
             }
-            file.UseScaledDotProductAttention();
             var text = config.GetTextConfig();
             var past = new List<string>();
+            var present = new List<string>();
             for (int i = 0; i < text.NumHiddenLayers; i++) {
                 if (!text.IsLinearAttention(i)) {
                     past.Add($"past_key_values.{i}.key");
                     past.Add($"past_key_values.{i}.value");
+                    present.Add($"present.{i}.key");
+                    present.Add($"present.{i}.value");
                 }
             }
-            file.EditModel(model => {
-                if (!FindQueryPositions(model, out var reader) || !AllAppend(model, past)) {
-                    return;
-                }
-                Attention.UseUpdateCache(model, past, PreTrainedModel.CachePositionInput);
-                reader.inputs[0] = model.inputs.First(i => i.name == PreTrainedModel.CachePositionInput).index;
+            // A graph that has cache_position already (built in code, as from a GGUF file) gets no attention edits.
+            bool exported = !file.Inputs.Any(i => i.name == PreTrainedModel.CachePositionInput);
+            Layer reader = null;
+            bool updateCache = false;
+            if (exported) {
+                file.EditModel(model => updateCache = FindQueryPositions(model, out reader) && AllAppend(model, past));
+            }
+            // Like transformers and vLLM, a float16 model keeps its KV cache in float16, which halves its memory.
+            // The states of linear attention layers stay float32, as transformers keeps them. UpdateCache and
+            // ScaledDotProductAttention read and write float16, so the cache needs no casts.
+            bool alreadyHalf = past.Count > 0 && file.Inputs.Any(i => i.name == past[0] && i.dataType == DataType.Short);
+            halfCache = alreadyHalf || backend == BackendType.GPUCompute && file.HasHalfPrecisionWeights;
+            bool makeHalf = halfCache && !alreadyHalf;
+            var result = file.Optimize(new ModelOptimizations {
+                Attention = exported ? AttentionMode.ScaledDotProduct : AttentionMode.Keep,
+                CachePastInputs = updateCache ? past : null,
+                CachePositionInput = PreTrainedModel.CachePositionInput,
+                HalfInputs = makeHalf ? past : null,
+                HalfOutputs = makeHalf ? present : null,
             });
+            if (updateCache) {
+                file.EditModel(model => reader.inputs[0] = model.inputs.First(i => i.name == PreTrainedModel.CachePositionInput).index);
+            }
+            if (makeHalf && result.HalfPrecision != 2 * past.Count) {
+                throw new System.InvalidOperationException("The KV cache inputs and outputs of the model are not all float32.");
+            }
             return file;
         }
 

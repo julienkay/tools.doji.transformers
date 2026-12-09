@@ -120,25 +120,9 @@ namespace Doji.AI.Transformers {
 
         private protected PreTrainedModel(ModelFile file, PretrainedConfig config, GenerationConfig generationConfig,
             BackendType backend, bool deferWorker)
-            : this(ExportedAttention.Use(file, config)?.Inputs, file?.Outputs, config, generationConfig) {
-            // Like transformers and vLLM, a float16 model keeps its KV cache in float16, which halves its memory.
-            // The states of linear attention layers stay float32, as transformers keeps them.
-            if (backend == BackendType.GPUCompute && file.HasHalfPrecisionWeights) {
-                var text = config.GetTextConfig();
-                var past = new List<string>();
-                var present = new List<string>();
-                for (int i = 0; i < text.NumHiddenLayers; i++) {
-                    if (text.IsLinearAttention(i)) {
-                        continue;
-                    }
-                    past.Add($"past_key_values.{i}.key");
-                    past.Add($"past_key_values.{i}.value");
-                    present.Add($"present.{i}.key");
-                    present.Add($"present.{i}.value");
-                }
-                if (file.UseHalfPrecision(past, present) != 2 * past.Count) {
-                    throw new InvalidOperationException("The KV cache inputs and outputs of the model are not all float32.");
-                }
+            : this(ExportedAttention.Use(file, config, backend, out bool halfCache)?.Inputs, file?.Outputs, config, generationConfig) {
+            // ExportedAttention.Use made the KV cache float16 for a float16 model on the GPU.
+            if (halfCache) {
                 CacheDataType = DataType.Short;
             }
             if (!deferWorker) {
