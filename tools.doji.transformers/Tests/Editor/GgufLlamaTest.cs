@@ -47,6 +47,7 @@ namespace Doji.AI.Transformers.Editor.Tests {
         private readonly BackendType _backend;
         private PreTrainedModel _model;
         private int[] _prompt, _greedy;
+        private bool _integerDotProducts;
 
         public GgufLlamaTest(string repository, string prefix, string outType, BackendType backend) {
             _repository = repository;
@@ -57,6 +58,11 @@ namespace Doji.AI.Transformers.Editor.Tests {
 
         [OneTimeSetUp]
         public void Load() {
+            // From 17 rows of input, the integer kernels of BlockQuant.MatMul quantize the input to int8, as llama.cpp
+            // does: the logits then differ from transformers by more than the tolerance of these tests, and a prefill
+            // (many rows) differs from a cache step (one row). These tests check the float product.
+            _integerDotProducts = BlockQuant.IntegerDotProducts;
+            BlockQuant.IntegerDotProducts = false;
             _model = AutoModelForCausalLM.FromPretrained(_repository, _backend, ggufFile: $"model-{_outType}.gguf");
             _prompt = TestUtils.LoadInts(_prefix + "_prompt_ids");
             _greedy = TestUtils.LoadInts($"{_prefix}_gguf_{_outType}_greedy");
@@ -65,6 +71,7 @@ namespace Doji.AI.Transformers.Editor.Tests {
         [OneTimeTearDown]
         public void TearDown() {
             _model?.Dispose();
+            BlockQuant.IntegerDotProducts = _integerDotProducts;
         }
 
         /// <summary>
