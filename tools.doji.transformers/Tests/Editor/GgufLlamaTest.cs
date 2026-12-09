@@ -182,6 +182,22 @@ namespace Doji.AI.Transformers.Editor.Tests {
         /// Greedy generation gives the tokens of transformers with the prompt in chunks of 4 tokens
         /// (<see cref="GenerationConfig.PrefillChunkSize"/>) and with the prompt in one run (null).
         /// </summary>
+        /// <summary>
+        /// With the default settings, BlockQuant.MatMul quantizes 17 or more rows of input to int8 on the GPU, as
+        /// llama.cpp does. The logits then differ from transformers by more than the tolerance of the logit tests, but
+        /// greedy decoding picks the same tokens.
+        /// </summary>
+        [Test]
+        public void GreedyGeneration_WithIntegerDotProducts_MatchesTransformers() {
+            BlockQuant.IntegerDotProducts = true;
+            try {
+                int[] sequence = _model.Generate(_prompt, new GenerationConfig { MaxNewTokens = _greedy.Length });
+                Assert.That(sequence[_prompt.Length..], Is.EqualTo(_greedy));
+            } finally {
+                BlockQuant.IntegerDotProducts = false;
+            }
+        }
+
         [Test]
         public void GreedyGeneration_WithPrefillChunkSize_MatchesTransformers([Values(4, null)] int? chunkSize) {
             var config = new GenerationConfig { MaxNewTokens = _greedy.Length, PrefillChunkSize = chunkSize };
