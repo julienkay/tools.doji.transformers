@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Added
 
+- `GgufWeights.PackedWeight` gives a GGUF tensor of any rank packed for `BlockQuant`, in the formats the caller reads, for layers other than `MatMul` that read packed weights, such as the sparse convolutions of sentis-utils.
+
 - `GenerationConfig.PromptLookupNumTokens` turns on prompt lookup decoding for greedy generation, as transformers' `prompt_lookup_num_tokens`. The model guesses the next tokens from earlier text and checks them in one run. The reply does not change. This makes replies that repeat the prompt (code edits, quotes) faster, and other replies slower. It needs a GGUF model of the architecture `llama`, `qwen2`, `qwen3` or `phi3`. `MaxMatchingNgramSize` sets how many of the last tokens it looks up.
 - `Generate` and `GenerateAsync` take a `cache` argument. With the cache of the last turn, generation reuses the part of the new prompt that the cache already holds. A `StaticCache` also drops the tokens after the part that matches.
 - The Vision Language sample runs VisionPsy2-490M in Play Mode. Try a sample image, open a PNG or JPEG, or enter a text prompt.

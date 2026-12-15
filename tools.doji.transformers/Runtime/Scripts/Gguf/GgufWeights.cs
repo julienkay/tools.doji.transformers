@@ -77,6 +77,28 @@ namespace Doji.AI.Transformers {
 
         public bool Has(string name) => File.ContainsTensor(name);
 
+        /// <summary>
+        /// The tensor <paramref name="name"/> packed for <see cref="BlockQuant"/>, as rows of its innermost dimension,
+        /// if it is in one of <paramref name="formats"/> (an F16 or BF16 tensor counts as
+        /// <see cref="BlockQuantFormat.F16"/>); otherwise null. For layers outside <see cref="MatMul"/> that read packed
+        /// weights, such as the sparse convolutions of sentis-utils.
+        /// </summary>
+        /// <remarks>
+        /// The packed weight of a tensor of any rank is that of a matrix of its innermost dimension by the product of
+        /// the others. With blocks along the innermost dimension, it is also the packed weight of the same values in
+        /// fewer, longer rows (a (Co, 3, 3, 3, Ci) convolution is a (Co, 27 Ci) matrix).
+        /// </remarks>
+        public FunctionalTensor PackedWeight(string name, out BlockQuantFormat format, params BlockQuantFormat[] formats) {
+            var tensor = File.GetTensor(name);
+            bool half = tensor.Type == GgufType.F16 || tensor.Type == GgufType.BF16;
+            if (!(half ? System.Array.IndexOf(formats, BlockQuantFormat.F16) >= 0
+                       : TryFormat(tensor.Type, out format) && System.Array.IndexOf(formats, format) >= 0)) {
+                format = default;
+                return null;
+            }
+            return TryPacked(tensor, out var weight, out format, tensor.Dimensions.Length) ? weight : null;
+        }
+
         /// <inheritdoc/>
         public int[] Shape(string name) => System.Array.ConvertAll(File.GetTensor(name).Shape, d => checked((int)d));
 
