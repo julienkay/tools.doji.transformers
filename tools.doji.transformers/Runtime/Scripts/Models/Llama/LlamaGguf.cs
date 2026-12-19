@@ -26,9 +26,10 @@ namespace Doji.AI.Transformers {
     /// <c>rope_factors_short</c> and <c>rope_factors_long</c>.</item>
     /// </list>
     /// <see cref="HiddenStates"/> builds the layers into a graph of another package, for example the text encoder of
-    /// a diffusion model. It also reads <c>qwen3vl</c> files, the language model of Qwen3-VL, for text without images:
-    /// all three axes of its multimodal rotary embedding then have the position of the token, which is the rotary
-    /// embedding of Qwen3. <see cref="Config"/> reads these files too, but they do not generate text here.
+    /// a diffusion model. It also reads <c>qwen3vl</c> files, the language model of Qwen3-VL. For text without images,
+    /// all three axes of its multimodal rotary embedding have the position of the token, which is the rotary
+    /// embedding of Qwen3. For images, pass <see cref="VisionInputs"/>. <see cref="Config"/> reads these files too, but
+    /// they do not generate text here.
     /// </remarks>
     public static class LlamaGguf {
 
@@ -137,16 +138,41 @@ namespace Doji.AI.Transformers {
         /// <param name="positionIds">(1, tokens) int, the positions of the rotary embedding, as transformers'
         /// <c>position_ids</c>. Without them, 0, 1, 2, .... The attention mask does not use them: a token sees the
         /// tokens before it in the sequence, as in transformers.</param>
+        /// <param name="vision">For <c>qwen3vl</c> files: the features and positions of the images in the sequence.
+        /// They replace <paramref name="positionIds"/>.</param>
         public static FunctionalTensor[] HiddenStates(GgufWeights weights, PretrainedConfig config, FunctionalTensor inputIds,
-            FunctionalTensor attentionMask, int layers, FunctionalTensor positionIds = null) {
+            FunctionalTensor attentionMask, int layers, FunctionalTensor positionIds = null, VisionInputs vision = null) {
+            if (vision != null && weights.File.Architecture != Qwen3VL) {
+                throw new NotSupportedException($"{weights.File.Path} is a model of architecture '{weights.File.Architecture}', which takes no images.");
+            }
             if (layers < 0 || layers > config.NumHiddenLayers) {
                 throw new ArgumentOutOfRangeException(nameof(layers), $"The model has {config.NumHiddenLayers} layers, not {layers}.");
             }
             var index = F.CumSum(F.OnesLike(inputIds), 1) - 1;
             var hiddenStates = new List<FunctionalTensor>();
             hiddenStates.Add(Decoder(weights, config, inputIds, attentionMask, positionIds ?? index, layers, layers == config.NumHiddenLayers,
-                null, null, null, null, hiddenStates, index));
+                null, null, null, null, hiddenStates, index, vision));
             return hiddenStates.ToArray();
+        }
+
+        /// <summary>
+        /// The images in the sequence of a Qwen3-VL language model, as the features that its vision tower gives.
+        /// </summary>
+        public sealed class VisionInputs {
+
+            /// <summary>(tokens, 3) float: the temporal, height and width position of each token, as transformers'
+            /// <c>get_rope_index</c>.</summary>
+            public FunctionalTensor Positions { get; set; }
+
+            /// <summary>(1, tokens, 1) float: 1 for text tokens, 0 for image tokens.</summary>
+            public FunctionalTensor TextWeight { get; set; }
+
+            /// <summary>(1, tokens, hidden size): the embedding of each image token, 0 for text tokens.</summary>
+            public FunctionalTensor Embeddings { get; set; }
+
+            /// <summary>The DeepStack features: element i is added to the output of layer i. Each is
+            /// (1, tokens, hidden size), 0 for text tokens.</summary>
+            public FunctionalTensor[] DeepStack { get; set; }
         }
 
         private static float Epsilon(GgufFile file) => file.GetValue<float>($"{file.Architecture}.attention.layer_norm_rms_epsilon");
@@ -161,7 +187,7 @@ namespace Doji.AI.Transformers {
         private static FunctionalTensor Decoder(GgufWeights w, PretrainedConfig config, FunctionalTensor inputIds,
             FunctionalTensor attentionMask, FunctionalTensor positionIds, int layers, bool finalNorm, List<FunctionalTensor> past,
             FunctionalTensor cachePosition, FunctionalTensor sequenceLength, List<(FunctionalTensor, string)> presents,
-            List<FunctionalTensor> inputs, FunctionalTensor queryIndex = null) {
+            List<FunctionalTensor> inputs, FunctionalTensor queryIndex = null, VisionInputs vision = null) {
             var file = w.File;
             string arch = file.Architecture;
             float eps = Epsilon(file);
@@ -187,6 +213,9 @@ namespace Doji.AI.Transformers {
             }
 
             var hiddenStates = w.Embedding("token_embd.weight", inputIds.Reshape(new[] { -1 })).Reshape(new[] { 1, -1, hidden });
+            if (vision != null) {
+                hiddenStates = hiddenStates * vision.TextWeight + vision.Embeddings;
+            }
 
             // Rotary embedding of the first ropeDim values of each head. The llama3 rope scaling of Llama 3.1 and
             // later is in rope_freqs: each frequency is divided by its factor.
@@ -208,7 +237,9 @@ namespace Doji.AI.Transformers {
                 ropeScale = file.GetValue($"{arch}.rope.scaling.attn_factor",
                     scale > 1f ? MathF.Sqrt(1f + MathF.Log(scale) / MathF.Log(original)) : 1f);
             }
-            var freqs = positionIds.Float().Unsqueeze(-1) * invFreq;
+            var freqs = vision != null
+                ? F.MatMul(vision.Positions, F.Constant(new Tensor<float>(new TensorShape(3, ropeDim / 2), AxisFrequencies(file, frequencies)))).Unsqueeze(0)
+                : positionIds.Float().Unsqueeze(-1) * invFreq;
             FunctionalTensor cos, sin;
             if (pairs) {
                 // Each frequency for a pair of neighbor values.
@@ -310,11 +341,32 @@ namespace Doji.AI.Transformers {
                     (gate, up) = (gateUp[.., .., ..ff], gateUp[.., .., ff..]);
                 }
                 pending = w.MatMul(Fused.SiluAndMul(gate, up), p + "ffn_down.weight");
+                if (vision != null && i < vision.DeepStack.Length) {
+                    hiddenStates += vision.DeepStack[i];
+                }
             }
             if (finalNorm) {
                 return Norm("output_norm.weight");
             }
             return pending == null ? hiddenStates : hiddenStates + pending;
+        }
+
+        /// <summary>
+        /// The interleaved multimodal rotary embedding of Qwen3-VL as a (3, frequencies) table, which holds each
+        /// frequency in the row of the axis (temporal, height, width) that it rotates by. The axes take turns, and the
+        /// frequencies after the height and width sections rotate by the temporal position.
+        /// </summary>
+        private static float[] AxisFrequencies(GgufFile file, float[] frequencies) {
+            int[] sections = file.GetValue<int[]>($"{file.Architecture}.rope.dimension_sections");
+            var table = new float[3 * frequencies.Length];
+            for (int i = 0; i < frequencies.Length; i++) {
+                int axis = i % 3;
+                if (i >= 3 * sections[axis]) {
+                    axis = 0;
+                }
+                table[axis * frequencies.Length + i] = frequencies[i];
+            }
+            return table;
         }
 
         /// <summary>

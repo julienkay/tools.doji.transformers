@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Added
 
+- `LlamaGguf.HiddenStates` takes the images of a Qwen3-VL prompt (`LlamaGguf.VisionInputs`): the features of the vision tower, its DeepStack features, and the positions of the multimodal rotary embedding.
 - `GgufWeights.PackedWeight` gives a GGUF tensor of any rank packed for `BlockQuant`, in the formats the caller reads, for layers other than `MatMul` that read packed weights, such as the sparse convolutions of sentis-utils.
 
 - `GenerationConfig.PromptLookupNumTokens` turns on prompt lookup decoding for greedy generation, as transformers' `prompt_lookup_num_tokens`. The model guesses the next tokens from earlier text and checks them in one run. The reply does not change. This makes replies that repeat the prompt (code edits, quotes) faster, and other replies slower. It needs a GGUF model of the architecture `llama`, `qwen2`, `qwen3` or `phi3`. `MaxMatchingNgramSize` sets how many of the last tokens it looks up.
