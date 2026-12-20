@@ -7,9 +7,9 @@ using System.Runtime.CompilerServices;
 [assembly: AssemblyProduct("Doji.Transformers")]
 [assembly: AssemblyCopyright("Copyright © Julien Kipp 2023-2025")]
 
-[assembly: AssemblyVersion("0.2.0.0")]
-[assembly: AssemblyFileVersion("0.2.0.0")]
-[assembly: AssemblyInformationalVersion("0.2.0")]
+[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyFileVersion("0.3.0.0")]
+[assembly: AssemblyInformationalVersion("0.3.0")]
 [assembly: InternalsVisibleTo("Doji.Transformers.Editor.Tests")]
 [assembly: InternalsVisibleTo("Doji.Transformers.Editor")]
 [assembly: InternalsVisibleTo("Doji.Transformers.Samples.TextGeneration")]
