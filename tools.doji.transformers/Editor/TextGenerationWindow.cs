@@ -144,6 +144,8 @@ namespace Doji.AI.Transformers.Editor {
                     .Where(file => IsGguf(file.RepoPath) || file.RepoPath is "model.onnx" or "model.sentis")
                     .GroupBy(file => (file.RepoId, path: IsGguf(file.RepoPath) ? file.RepoPath : null))
                     .Select(group => group.FirstOrDefault(file => file.RepoPath == "model.sentis") ?? group.First())
+                    // Other packages list models here that are not text generators.
+                    .Where(file => AutoModelForCausalLM.IsSupported(file.RepoId, IsGguf(file.RepoPath) ? file.RepoPath : null))
                     .OrderBy(ModelName, StringComparer.OrdinalIgnoreCase)
                     .ThenBy(file => file.RepoId, StringComparer.OrdinalIgnoreCase)
                     .ThenBy(file => file.RepoPath, StringComparer.OrdinalIgnoreCase)

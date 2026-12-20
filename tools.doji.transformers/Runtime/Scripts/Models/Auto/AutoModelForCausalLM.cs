@@ -1,5 +1,6 @@
 using Doji.Downloads;
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Unity.InferenceEngine;
@@ -11,6 +12,37 @@ namespace Doji.AI.Transformers {
     /// <c>architectures</c> of its <c>config.json</c>.
     /// </summary>
     public static class AutoModelForCausalLM {
+
+        /// <summary>The model classes by the first of the <c>architectures</c> in <c>config.json</c>.</summary>
+        private static readonly Dictionary<string, Func<ModelFile, PretrainedConfig, GenerationConfig, BackendType, PreTrainedModel>> Classes = new() {
+            ["LlamaForCausalLM"] = LlamaForCausalLM.Create,
+            ["Phi3ForCausalLM"] = Phi3ForCausalLM.Create,
+            ["Qwen2ForCausalLM"] = Qwen2ForCausalLM.Create,
+            ["Qwen3ForCausalLM"] = Qwen3ForCausalLM.Create,
+            // As transformers' AutoModelForCausalLM, the text model of a Qwen3.5 checkpoint with a vision tower.
+            ["Qwen3_5ForCausalLM"] = Qwen3_5ForCausalLM.Create,
+            ["Qwen3_5ForConditionalGeneration"] = Qwen3_5ForCausalLM.Create,
+        };
+
+        /// <summary>
+        /// Whether <see cref="FromPretrained"/> can load a model of the project as a text generator. A model list uses
+        /// this to leave out the models of other packages, such as image encoders. It reads the start of the GGUF file,
+        /// or <c>config.json</c>, and never downloads. A file that is missing or cannot be read is not supported.
+        /// </summary>
+        internal static bool IsSupported(string modelId, string ggufFile = null) {
+            try {
+                var files = ModelRepository.Open(modelId);
+                return ggufFile != null
+                    ? GgufModels.IsSupported(SyncTask.Run(files.GetFilePathAsync(ggufFile)))
+                    : IsSupported(SyncTask.Run(files.ReadJsonAsync<PretrainedConfig>(PreTrainedModel.CONFIG_NAME)));
+            } catch (Exception) {
+                // Any failure here would also fail the load. One damaged file must not hide the rest of a list.
+                return false;
+            }
+        }
+
+        internal static bool IsSupported(PretrainedConfig config) =>
+            config?.Architectures?.Count > 0 && config.Architectures[0] is { } architecture && Classes.ContainsKey(architecture);
 
         /// <summary>
         /// Loads a model through AI Model Hub. Works on every platform.
@@ -70,16 +102,9 @@ namespace Doji.AI.Transformers {
             var config = await files.ReadJsonAsync<PretrainedConfig>(PreTrainedModel.CONFIG_NAME);
             string architecture = config.Architectures?.Count > 0 ? config.Architectures[0]
                 : throw new ArgumentException($"The config of '{files.ModelId}' names no architecture.");
-            return architecture switch {
-                "LlamaForCausalLM" => await PreTrainedModel.FromPretrainedAsync(files, backend, LlamaForCausalLM.Create),
-                "Phi3ForCausalLM" => await PreTrainedModel.FromPretrainedAsync(files, backend, Phi3ForCausalLM.Create),
-                "Qwen2ForCausalLM" => await PreTrainedModel.FromPretrainedAsync(files, backend, Qwen2ForCausalLM.Create),
-                "Qwen3ForCausalLM" => await PreTrainedModel.FromPretrainedAsync(files, backend, Qwen3ForCausalLM.Create),
-                // As transformers' AutoModelForCausalLM, the text model of a Qwen3.5 checkpoint with a vision tower.
-                "Qwen3_5ForCausalLM" or "Qwen3_5ForConditionalGeneration"
-                    => await PreTrainedModel.FromPretrainedAsync(files, backend, Qwen3_5ForCausalLM.Create),
-                _ => throw new NotSupportedException($"The architecture '{architecture}' is not supported."),
-            };
+            return Classes.TryGetValue(architecture, out var create)
+                ? await PreTrainedModel.FromPretrainedAsync(files, backend, create)
+                : throw new NotSupportedException($"The architecture '{architecture}' is not supported.");
         }
     }
 }

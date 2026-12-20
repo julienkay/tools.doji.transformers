@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Doji.Gguf;
@@ -10,6 +11,21 @@ namespace Doji.AI.Transformers {
     /// Creates models from GGUF files of llama.cpp.
     /// </summary>
     internal static class GgufModels {
+
+        /// <summary>The architectures that load as text generators.</summary>
+        internal static readonly string[] Architectures = LlamaGguf.Architectures.Append(Qwen3_5Gguf.Architecture).ToArray();
+
+        /// <summary>
+        /// Whether the GGUF file at <paramref name="path"/> is a text generator that this package can load: a supported
+        /// architecture, with weights and with a supported tokenizer. Reads only the start of the file.
+        /// </summary>
+        /// <exception cref="System.IO.IOException">The file is missing, or ends inside the header.</exception>
+        /// <exception cref="System.IO.InvalidDataException">The file is not a GGUF file.</exception>
+        public static bool IsSupported(string path) {
+            var header = GgufHeader.Read(path);
+            return Architectures.Contains(header.Architecture) && header.TensorCount > 0
+                && GgufTokenizer.IsSupported(header.TokenizerModel, header.PreTokenizer);
+        }
 
         /// <summary>
         /// Opens the GGUF file at <paramref name="path"/>, builds the model of its architecture, and creates the
@@ -42,17 +58,16 @@ namespace Doji.AI.Transformers {
             if (expectedArchitecture != null && architecture != expectedArchitecture) {
                 throw new ArgumentException($"{file.Path} holds a model of architecture '{architecture}', not '{expectedArchitecture}'.");
             }
-            switch (architecture) {
-                case Qwen3_5Gguf.Architecture:
-                    config = Qwen3_5Gguf.Config(file);
-                    return Qwen3_5Gguf.Build(file, config);
-                case LlamaGguf.Llama or LlamaGguf.Qwen2 or LlamaGguf.Qwen3 or LlamaGguf.Phi3 or LlamaGguf.MiniCPM5Moe:
-                    config = LlamaGguf.Config(file);
-                    return LlamaGguf.Build(file, config);
-                default:
-                    throw new NotSupportedException($"GGUF files of architecture '{architecture}' are not supported. " +
-                        $"Supported: {string.Join(", ", LlamaGguf.Architectures)}, {Qwen3_5Gguf.Architecture}.");
+            if (!Architectures.Contains(architecture)) {
+                throw new NotSupportedException($"GGUF files of architecture '{architecture}' are not supported. " +
+                    $"Supported: {string.Join(", ", Architectures)}.");
             }
+            if (architecture == Qwen3_5Gguf.Architecture) {
+                config = Qwen3_5Gguf.Config(file);
+                return Qwen3_5Gguf.Build(file, config);
+            }
+            config = LlamaGguf.Config(file);
+            return LlamaGguf.Build(file, config);
         }
 
         private static PreTrainedModel Create(GgufFile file, ModelFile model, PretrainedConfig config, BackendType backend,

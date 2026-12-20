@@ -69,8 +69,11 @@ namespace Doji.AI.Transformers {
         };
 
         /// <summary>Whether this package can build the tokenizer of <paramref name="file"/>.</summary>
-        public static bool IsSupported(GgufFile file) => file.GetValue("tokenizer.ggml.model", "") switch {
-            "gpt2" => PreTokenizers.ContainsKey(file.GetValue("tokenizer.ggml.pre", "")),
+        public static bool IsSupported(GgufFile file) =>
+            IsSupported(file.GetValue("tokenizer.ggml.model", ""), file.GetValue("tokenizer.ggml.pre", ""));
+
+        internal static bool IsSupported(string model, string preTokenizer) => model switch {
+            "gpt2" => PreTokenizers.ContainsKey(preTokenizer ?? ""),
             "llama" => true,
             _ => false,
         };

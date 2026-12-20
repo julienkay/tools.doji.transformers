@@ -43,7 +43,7 @@ Do not save a model from `AutoModelForCausalLM.FromGguf` or `FromPretrained` wit
 
 Add a Hugging Face repository to AI Model Hub, then add its ID to the scene's **Models** list. For a hosted GGUF file, use `owner/repo/file.gguf`. For a local GGUF file, use an absolute path or a path relative to `StreamingAssets`.
 
-The current source also includes **Window > AI > Text Generation**. You can open a local GGUF file there or choose a model listed in the project's AI Model Hub manifest.
+The current source also includes **Window > AI > Text Generation**. Choose a model there from the models that AI Model Hub has downloaded for the project. The list shows only models that this package can load as text generators. It leaves out the models of other packages, such as image models.
 
 ## Include a model in a build
 

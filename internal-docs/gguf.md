@@ -26,6 +26,16 @@ Three packages share the work:
 
 `AutoModelForCausalLM.FromPretrainedAsync` reads GGUF metadata off the Unity thread and builds the graph and uploads weights on the Unity thread. It pauses between weights when it reaches the update budget. Cancellation releases the partially loaded worker before the model file closes. The Text Generation Editor window uses synchronous GGUF model loading by default. Set `YieldDuringGgufLoad` to `true` in `TextGenerationWindow.cs` to use the Editor update callback and yield outside Play Mode.
 
+## Which models the Text Generation window lists
+
+The model picker of the Text Generation Editor window lists the models of all packages in the project, so it must leave out the models that are not text generators. Packages register no exclusions. `AutoModelForCausalLM.IsSupported` decides with the same tables that the loaders use:
+
+- A GGUF file needs an architecture of `GgufModels.Architectures`, at least one tensor, and a tokenizer that `GgufTokenizer.IsSupported` accepts. This leaves out the architectures of other packages, vision projectors (`clip`), `qwen3vl` (only `LlamaGguf.HiddenStates` reads it), vocabulary-only files, and text encoders without a tokenizer.
+- An ONNX or Sentis model needs a `config.json` whose first entry of `architectures` is in the table of `AutoModelForCausalLM`.
+- A file that is missing or cannot be read is left out, because it cannot load either. In the Editor, AI Model Hub lists only models that are downloaded, so a model appears after its download.
+
+`GgufHeader` reads only up to the last key that the rule needs. `GgufFile.Open` reads the whole vocabulary, which is too slow for each file of a list. A new architecture in the loader tables appears in the picker without another change.
+
 ## Differences from transformers
 
 - transformers loads a GGUF file with `from_pretrained(repo_id, gguf_file=...)` and dequantizes every tensor to float32 (or the given `dtype`) into a PyTorch model. Here, `FromGguf` takes a local path, and `FromPretrained` with `ggufFile` takes a file of a repository in AI Model Hub. Weights of these quantized types stay quantized on the device, as llama.cpp keeps them, and the kernels compute in float32 with the dequantized values. Exception: a decode step on Direct3D 12 or Vulkan quantizes the input of large Q4_0, IQ4_NL, IQ4_XS, Q2_K to Q6_K and IQ2_XXS weights to int8 and uses integer dot products, as llama.cpp does (sentis-utils `BlockQuant.IntegerDotProducts`, see its `internal-docs/block-quant.md`). This is much faster, and its logits differ from transformers by about 1e-2; greedy text stays the same for many tokens. `GgufWeightTypesTest` turns it off to compare with transformers. Other tensors that are not F32 become float16 on the device, not float32.
