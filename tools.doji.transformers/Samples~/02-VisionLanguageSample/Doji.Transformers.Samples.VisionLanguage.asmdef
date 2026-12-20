@@ -6,6 +6,7 @@
         "Doji.Gguf",
         "Doji.SentisUtils",
         "Unity.InferenceEngine",
-        "Doji.Downloads"
+        "Doji.Downloads",
+        "Doji.SentisUtils.Gguf"
     ]
 }

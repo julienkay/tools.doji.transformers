@@ -11,8 +11,8 @@ Three packages share the work:
 | Package | Part |
 |---|---|
 | tools.doji.formats.gguf | Reads the header and the tensors (`GgufFile`). Converts tensor types to float32 or float16 with Burst jobs (`GgufConvert`). No Inference Engine dependency. |
-| tools.doji.sentis-utils | `ExternalWeights` and `IWeightSource`: a graph whose weights come from any source, compiled to a `ModelFile`. `BlockQuant`: MatMul and Gather layers that read Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, K-quant (Q2_K to Q6_K), IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_NL, IQ4_XS, MXFP4, TQ1_0 and TQ2_0 blocks on the device (see `internal-docs/external-weights.md` and `block-quant.md` there). |
-| tools.doji.transformers | The config and the graph of each architecture (`LlamaGguf` for `llama`, `qwen3` and `phi3`, `Qwen3_5Gguf` for `qwen35`), the weight source over a `GgufFile` (`GgufWeights`), the tokenizer (`GgufTokenizer`), and `FromGguf`. |
+| tools.doji.sentis-utils | `ExternalWeights` and `IWeightSource`: a graph whose weights come from any source, compiled to a `ModelFile`. `GgufWeights`: the weight source over a `GgufFile`. `BlockQuant`: MatMul and Gather layers that read Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, K-quant (Q2_K to Q6_K), IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_NL, IQ4_XS, MXFP4, TQ1_0 and TQ2_0 blocks on the device (see `internal-docs/external-weights.md` and `block-quant.md` there). |
+| tools.doji.transformers | The config and the graph of each architecture (`LlamaGguf` for `llama`, `qwen3` and `phi3`, `Qwen3_5Gguf` for `qwen35`), the tokenizer (`GgufTokenizer`), and `FromGguf`. |
 
 ## How a load works
 

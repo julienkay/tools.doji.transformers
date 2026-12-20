@@ -10,7 +10,6 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ### Added
 
 - `LlamaGguf.HiddenStates` takes the images of a Qwen3-VL prompt (`LlamaGguf.VisionInputs`): the features of the vision tower, its DeepStack features, and the positions of the multimodal rotary embedding.
-- `GgufWeights.PackedWeight` gives a GGUF tensor of any rank packed for `BlockQuant`, in the formats the caller reads, for layers other than `MatMul` that read packed weights, such as the sparse convolutions of sentis-utils.
 
 - `GenerationConfig.PromptLookupNumTokens` turns on prompt lookup decoding for greedy generation, as transformers' `prompt_lookup_num_tokens`. The model guesses the next tokens from earlier text and checks them in one run. The reply does not change. This makes replies that repeat the prompt (code edits, quotes) faster, and other replies slower. It needs a GGUF model of the architecture `llama`, `qwen2`, `qwen3` or `phi3`. `MaxMatchingNgramSize` sets how many of the last tokens it looks up.
 - `Generate` and `GenerateAsync` take a `cache` argument. With the cache of the last turn, generation reuses the part of the new prompt that the cache already holds. A `StaticCache` also drops the tokens after the part that matches.
@@ -22,6 +21,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- `GgufWeights` moved to `tools.doji.sentis-utils`: the namespace is now `Doji.AI`, not `Doji.AI.Transformers`. Code that uses it needs a reference to the assembly `Doji.SentisUtils.Gguf`, and `using Doji.AI;` when its own namespace is not inside `Doji.AI`.
 - GGUF models of the architectures `llama`, `qwen2`, `qwen3`, `phi3`, `qwen3vl` and `minicpm5_moe` apply the rotary embedding of each query and key in one layer (`Attention.ApplyRotaryPosEmb` of sentis-utils), not about ten. The value goes into the KV cache and the attention output goes to the output projection without transpose layers. A decode step on the GPU schedules fewer layers on the CPU, so it is faster for small models. Qwen3.5 GGUF models also skip these transposes in their full-attention layers.
 - GGUF models add the residual and apply the next RMSNorm in one layer, and compute the SiLU of the gate times the up projection in one layer (`Fused.AddRMSNorm` and `Fused.SiluAndMul` of sentis-utils). A decode step has fewer layers to schedule on the CPU.
 - The Text Generation sample declares its models when imported and loads a model after the user selects it.
